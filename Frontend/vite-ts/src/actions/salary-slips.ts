@@ -523,6 +523,39 @@ export async function exportPayrollSheet(month: string): Promise<void> {
   downloadBlob(new Blob([res.data]), `Salaries-${month}.xlsx`);
 }
 
+/**
+ * Pakistan's tax year runs July–June and is named after the year it ends in
+ * (tax year 2027 = July 2026 – June 2027). The tax year a 'YYYY-MM' month falls in.
+ */
+export const taxYearOf = (month: string) => {
+  const [y, m] = month.split('-').map(Number);
+  return m >= 7 ? y + 1 : y;
+};
+
+export const taxYearLabel = (taxYear: number) =>
+  `${taxYear - 1}-${String(taxYear).slice(-2)} (Jul ${taxYear - 1} – Jun ${taxYear})`;
+
+async function downloadXlsx(url: string, params: Record<string, unknown>, filename: string) {
+  const res = await axiosInstance.get(url, { params, responseType: 'blob' });
+  downloadBlob(new Blob([res.data]), filename);
+}
+
+/** Tax ledger: every employee's tax for one month. */
+export const exportTaxLedgerMonthly = (month: string) =>
+  downloadXlsx(endpoints.payroll.taxLedger.monthly, { month }, `Tax-Ledger-${month}.xlsx`);
+
+/** Tax ledger for a tax year: monthly summary, per-employee totals and each month's detail. */
+export const exportTaxLedgerAnnual = (taxYear: number) =>
+  downloadXlsx(endpoints.payroll.taxLedger.annual, { taxYear }, `Tax-Ledger-TY${taxYear}.xlsx`);
+
+/** One employee's tax ledger for a tax year, month by month. */
+export const exportTaxLedgerEmployee = (employeeId: number, name: string, taxYear: number) =>
+  downloadXlsx(
+    endpoints.payroll.taxLedger.employee(employeeId),
+    { taxYear },
+    `Tax-Ledger-${name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || employeeId}-TY${taxYear}.xlsx`
+  );
+
 /** The sheet's "Number of working days", applied to every row. */
 export async function setPayrollWorkingDays(month: string, workingDays: number) {
   const res = await axiosInstance.put(endpoints.payroll.workingDays, { month, workingDays });

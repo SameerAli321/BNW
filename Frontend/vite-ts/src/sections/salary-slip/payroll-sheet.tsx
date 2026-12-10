@@ -45,6 +45,7 @@ import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 
+import { TaxLedgerDialog } from './tax-ledger-dialog';
 import { SalarySlipPreviewDialog } from './salary-slip-components';
 
 // ----------------------------------------------------------------------
@@ -93,6 +94,7 @@ export function PayrollSheetPanel() {
   const [workingDays, setWorkingDays] = useState('');
   const [applyingDays, setApplyingDays] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [taxLedgerOpen, setTaxLedgerOpen] = useState(false);
 
   const onExport = async () => {
     setExporting(true);
@@ -252,6 +254,13 @@ export function PayrollSheetPanel() {
         >
           Export Excel
         </Button>
+        <Button
+          variant="outlined"
+          startIcon={<Iconify icon="solar:file-text-bold" />}
+          onClick={() => setTaxLedgerOpen(true)}
+        >
+          Tax ledger
+        </Button>
       </Box>
 
       <Box sx={{ px: 2.5, pb: 2 }}>
@@ -389,6 +398,13 @@ export function PayrollSheetPanel() {
       )}
       {typeof viewing === 'number' && (
         <SlipByIdPreview id={viewing} canSend={canEditAll} onClose={closeViewing} />
+      )}
+      {taxLedgerOpen && (
+        <TaxLedgerDialog
+          month={month}
+          employees={sheet?.rows ?? []}
+          onClose={() => setTaxLedgerOpen(false)}
+        />
       )}
     </>
   );

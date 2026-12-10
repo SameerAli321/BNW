@@ -177,6 +177,15 @@ export class PayrollQueryDto {
   month: string;
 }
 
+/** Tax year = the year it ends in (tax year 2027 = July 2026 – June 2027). */
+export class TaxYearQueryDto {
+  @Type(() => Number)
+  @IsInt({ message: 'taxYear must be a year' })
+  @Min(2000)
+  @Max(2100)
+  taxYear: number;
+}
+
 /**
  * PUT /payroll/:employeeId — save one row of the sheet. Send only the cells that changed.
  * HR / ADMIN may change every cell except `tax`; the accountant (PAYROLL role) only `tax` and

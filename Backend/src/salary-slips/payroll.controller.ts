@@ -7,14 +7,62 @@ import {
   GenerateFromPayrollDto,
   PayrollQueryDto,
   PayrollWorkingDaysDto,
+  TaxYearQueryDto,
   UpdatePayrollEntryDto,
 } from './dto/salary-slip.dto';
 import { PayrollService } from './payroll.service';
+import { LedgerFile, TaxLedgerService } from './tax-ledger.service';
+
+const sendFile = (res: Response, { bytes, filename, contentType }: LedgerFile) => {
+  res.set({
+    'Content-Type': contentType,
+    'Content-Disposition': `attachment; filename="${filename}"`,
+    'Content-Length': String(bytes.length),
+  });
+  res.send(bytes);
+};
 
 /** The monthly payroll sheet. HR / ADMIN edit everything; the accountant (PAYROLL) Tax and Paid. */
 @Controller('payroll')
 export class PayrollController {
-  constructor(private readonly service: PayrollService) {}
+  constructor(
+    private readonly service: PayrollService,
+    private readonly taxLedger: TaxLedgerService,
+  ) {}
+
+  // Tax ledger: every employee for one month.
+  @Roles(RoleName.HR, RoleName.ADMIN, RoleName.PAYROLL)
+  @Get('tax-ledger/monthly')
+  async taxLedgerMonthly(
+    @Query() query: PayrollQueryDto,
+    @CurrentUser() caller: JwtUserPayload,
+    @Res() res: Response,
+  ) {
+    sendFile(res, await this.taxLedger.monthly(query.month, caller));
+  }
+
+  // Tax ledger: a tax year for every employee — monthly summary, per-employee totals, each month.
+  @Roles(RoleName.HR, RoleName.ADMIN, RoleName.PAYROLL)
+  @Get('tax-ledger/annual')
+  async taxLedgerAnnual(
+    @Query() query: TaxYearQueryDto,
+    @CurrentUser() caller: JwtUserPayload,
+    @Res() res: Response,
+  ) {
+    sendFile(res, await this.taxLedger.annual(query.taxYear, caller));
+  }
+
+  // Tax ledger: one employee's tax year, month by month.
+  @Roles(RoleName.HR, RoleName.ADMIN, RoleName.PAYROLL)
+  @Get('tax-ledger/employee/:employeeId')
+  async taxLedgerEmployee(
+    @Param('employeeId', ParseIntPipe) employeeId: number,
+    @Query() query: TaxYearQueryDto,
+    @CurrentUser() caller: JwtUserPayload,
+    @Res() res: Response,
+  ) {
+    sendFile(res, await this.taxLedger.employee(employeeId, query.taxYear, caller));
+  }
 
   @Roles(RoleName.HR, RoleName.ADMIN, RoleName.PAYROLL)
   @Get()

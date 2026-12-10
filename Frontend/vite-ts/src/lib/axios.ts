@@ -190,6 +190,11 @@ export const endpoints = {
     sheet: '/payroll',
     workingDays: '/payroll/working-days',
     export: '/payroll/export',
+    taxLedger: {
+      monthly: '/payroll/tax-ledger/monthly',
+      annual: '/payroll/tax-ledger/annual',
+      employee: (employeeId: number | string) => `/payroll/tax-ledger/employee/${employeeId}`,
+    },
     entry: (employeeId: number | string) => `/payroll/${employeeId}`,
     generate: (employeeId: number | string) => `/payroll/${employeeId}/generate`,
   },
