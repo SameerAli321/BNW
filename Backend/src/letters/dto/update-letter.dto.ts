@@ -9,4 +9,13 @@ export class UpdateLetterDto {
   @IsString()
   @MaxLength(2000)
   notes?: string;
+
+  /**
+   * This letter's own wording (HTML, same subset and {{key}} placeholders as a template body).
+   * Omitted leaves it as it is; null goes back to the template's wording.
+   */
+  @IsOptional() // also lets null through
+  @IsString()
+  @MaxLength(100000)
+  bodyHtml?: string | null;
 }

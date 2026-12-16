@@ -53,7 +53,7 @@ export class LettersController {
     return this.lettersService.getLetter(id, caller);
   }
 
-  // Editable until the employee signs; editing after the CEO signed sends it back to DRAFT.
+  // Fields, notes and wording are editable until the CEO signs; after that the letter is locked.
   @Roles(RoleName.HR, RoleName.CEO, RoleName.ADMIN)
   @Patch(':id')
   async update(

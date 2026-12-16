@@ -152,6 +152,13 @@ export interface LetterDto {
   signatures?: SignatureDto[];
   /** The letter's Notes, printed above the sign-off — GET /letters/:id only. */
   notes?: string;
+  /**
+   * The letter's wording for "Edit letter text", names already filled in — GET /letters/:id only,
+   * and only for HR / Admin / CEO while it can still be edited (before the CEO signs).
+   */
+  bodyHtml?: string;
+  /** True when HR rewrote this letter's wording instead of using the template's. */
+  hasCustomBody?: boolean;
 }
 
 /**
@@ -176,11 +183,13 @@ export type LetterDelivery = {
   warning: string | null;
 };
 
-/** `PATCH /letters/:id` body — HR/ADMIN only, while `DRAFT`/`CHANGES_REQUESTED`. */
+/** `PATCH /letters/:id` body — HR/ADMIN/CEO, until the CEO signs (then the letter is locked). */
 export type UpdateLetterDto = {
   fieldValues: Record<string, string>;
   /** The letter's Notes (printed above the sign-off); '' removes them, omitted leaves them. */
   notes?: string;
+  /** This letter's own wording (HTML); null goes back to the template's, omitted leaves it. */
+  bodyHtml?: string | null;
 };
 
 export type IListMeta = { total: number; page: number; limit: number };

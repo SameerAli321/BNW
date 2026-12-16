@@ -203,6 +203,57 @@ export function fillLetterPlaceholders(bodyHtml: string, values: Record<string, 
     .replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key: string) => toHtml(key));
 }
 
+/** The wording a letter is printed from: its own text if HR rewrote it, else its template's. */
+export function letterBodySource(letter: Letter, template: LetterTemplate): string {
+  return letter.bodyHtml ?? template.bodyHtml ?? '';
+}
+
+/** Every `{{key}}` value for a letter: company, CEO, the subject's record and the typed fields. */
+export function letterPlaceholderValues(
+  letter: Letter,
+  template: LetterTemplate,
+  subject: User,
+  profile: EmployeeProfile | null,
+  extra: { date: string; ceoName: string },
+): Record<string, string> {
+  const values: Record<string, string> = {
+    date: extra.date,
+    'company.name': COMPANY_NAME,
+    'ceo.name': extra.ceoName,
+  };
+  for (const key of AUTO_FIELD_KEYS) {
+    values[key] = resolveAutoFieldValue(key, subject, profile);
+  }
+  for (const field of resolveLetterFieldValues(
+    template.fieldsSchema,
+    letter.fieldValues ?? {},
+    subject,
+    profile,
+  )) {
+    values[field.key] = field.value;
+  }
+  return values;
+}
+
+/**
+ * The letter's text for HR to edit, reading as it will print: names, dates and fields already
+ * filled in. `{{date}}` stays a placeholder, because the letter is dated the day the CEO signs.
+ */
+export function editableLetterBody(
+  letter: Letter,
+  template: LetterTemplate,
+  subject: User,
+  profile: EmployeeProfile | null,
+): string {
+  if (letter.bodyHtml != null) return letter.bodyHtml;
+  // Filled values aren't re-scanned, so these come out as the literal placeholders.
+  const values = letterPlaceholderValues(letter, template, subject, profile, {
+    date: '{{date}}',
+    ceoName: '{{ceo.name}}',
+  });
+  return fillLetterPlaceholders(template.bodyHtml ?? '', values);
+}
+
 type TextRun = { text: string; bold: boolean; italic: boolean };
 type TextBlock = {
   kind: 'text';
@@ -323,24 +374,12 @@ export class LetterPdfRendererService {
       s.signer ? `${s.signer.firstName} ${s.signer.lastName}` : s.signatureText;
 
     // The letter is dated the day the CEO signs it; until then, today (previews).
-    const values: Record<string, string> = {
+    const values = letterPlaceholderValues(letter, template, subject, profile, {
       date: formatLetterDate(ceoSignature?.signedAt ?? new Date()),
-      'company.name': COMPANY_NAME,
-      'ceo.name': ceoSignature ? signerName(ceoSignature) : '',
-    };
-    for (const key of AUTO_FIELD_KEYS) {
-      values[key] = resolveAutoFieldValue(key, subject, profile);
-    }
-    for (const field of resolveLetterFieldValues(
-      template.fieldsSchema,
-      letter.fieldValues ?? {},
-      subject,
-      profile,
-    )) {
-      values[field.key] = field.value;
-    }
+      ceoName: ceoSignature ? signerName(ceoSignature) : '',
+    });
     const blocks = parseBodyBlocks(
-      withNotes(fillLetterPlaceholders(template.bodyHtml ?? '', values), notes),
+      withNotes(fillLetterPlaceholders(letterBodySource(letter, template), values), notes),
     );
 
     const pdfDoc = await PDFDocument.create();

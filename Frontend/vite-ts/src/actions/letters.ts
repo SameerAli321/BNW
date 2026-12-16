@@ -217,7 +217,7 @@ export async function createLetter(payload: CreateLetterDto): Promise<LetterDto>
   return res.data.data;
 }
 
-/** PATCH /letters/:id — HR/ADMIN only, while DRAFT or CHANGES_REQUESTED. */
+/** PATCH /letters/:id — HR/ADMIN/CEO, until the CEO signs (fields, notes and wording). */
 export async function updateLetter(
   id: number | string,
   payload: UpdateLetterDto

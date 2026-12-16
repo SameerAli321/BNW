@@ -99,6 +99,13 @@ export interface LetterDto {
   signatures?: SignatureDto[];
   /** The letter's Notes, printed above the sign-off — GET /letters/:id only. */
   notes?: string;
+  /**
+   * The letter's wording for the edit box (names already filled in) — GET /letters/:id only, and
+   * only to HR / Admin / CEO while the letter can still be edited.
+   */
+  bodyHtml?: string;
+  /** True when HR rewrote this letter's wording instead of using the template's. */
+  hasCustomBody: boolean;
 }
 
 /**
@@ -120,7 +127,12 @@ export interface LetterDeliveryDto {
  */
 export function toLetterDto(
   letter: Letter,
-  extras?: { events?: LetterEventDto[]; signatures?: SignatureDto[]; notes?: string },
+  extras?: {
+    events?: LetterEventDto[];
+    signatures?: SignatureDto[];
+    notes?: string;
+    bodyHtml?: string;
+  },
 ): LetterDto {
   return {
     id: letter.id,
@@ -146,5 +158,7 @@ export function toLetterDto(
     ...(extras?.events ? { events: extras.events } : {}),
     ...(extras?.signatures ? { signatures: extras.signatures } : {}),
     ...(extras?.notes !== undefined ? { notes: extras.notes } : {}),
+    ...(extras?.bodyHtml !== undefined ? { bodyHtml: extras.bodyHtml } : {}),
+    hasCustomBody: letter.bodyHtml != null,
   };
 }

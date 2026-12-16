@@ -60,6 +60,11 @@ export class Letter {
   @Column({ name: 'field_values', type: 'jsonb', default: {} })
   fieldValues: Record<string, string>;
 
+  // The letter's own wording, when HR has rewritten it for this letter (e.g. after the CEO asked for
+  // changes). Null = use the template's body. Same {{key}} placeholders as a template body.
+  @Column({ name: 'body_html', type: 'text', nullable: true })
+  bodyHtml: string | null;
+
   @Column({ name: 'pdf_path', type: 'varchar', length: 500, nullable: true })
   pdfPath: string | null;
 

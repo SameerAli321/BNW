@@ -44,7 +44,11 @@ import { QueryLetterTemplatesDto } from './dto/query-letter-templates.dto';
 import { CreateLetterDto } from './dto/create-letter.dto';
 import { UpdateLetterDto } from './dto/update-letter.dto';
 import { QueryLettersDto } from './dto/query-letters.dto';
-import { LetterPdfRendererService, resolveLetterFieldValues } from './letter-pdf-renderer.service';
+import {
+  LetterPdfRendererService,
+  editableLetterBody,
+  resolveLetterFieldValues,
+} from './letter-pdf-renderer.service';
 import { UPLOADS_ROOT_DIR } from '../employees/employee-documents.storage';
 import { NotifyService } from '../notifications/notify.service';
 import { MailService } from '../mail/mail.service';
@@ -58,14 +62,18 @@ const DOCUMENT_TYPE_NAME_BY_LETTER_TYPE: Partial<Record<LetterTemplateType, stri
   [LetterTemplateType.CONTRACT]: 'Signed Contract',
 };
 
-/** Everything up to the employee's signature can still be edited (see updateLetter). */
+/**
+ * Everything about a letter can be changed until the CEO signs it; after that it's locked
+ * (client decision, Dec 2026 — see updateLetter).
+ */
 const EDITABLE_LETTER_STATUSES: LetterStatus[] = [
   LetterStatus.DRAFT,
   LetterStatus.CHANGES_REQUESTED,
   LetterStatus.PENDING_CEO,
-  LetterStatus.CEO_SIGNED,
-  LetterStatus.SENT_TO_EMPLOYEE,
 ];
+
+/** Who may edit letters (fields, notes and wording) — matches PATCH /letters/:id. */
+const LETTER_EDITOR_ROLES: string[] = [RoleName.HR, RoleName.ADMIN, RoleName.CEO];
 
 const letterSubject = (letter: Letter) =>
   letter.subjectUser
@@ -328,10 +336,24 @@ export class LettersService {
       order: { signedAt: 'ASC' },
     });
 
+    // The wording, for the "Edit letter text" box — only for those who can edit it.
+    const canEdit =
+      LETTER_EDITOR_ROLES.includes(caller.role) && EDITABLE_LETTER_STATUSES.includes(letter.status);
+
     return toLetterDto(letter, {
       events: events.map(toLetterEventDto),
       signatures: signatures.map(toSignatureDto),
       notes: await this.letterNotes(id),
+      ...(canEdit
+        ? {
+            bodyHtml: editableLetterBody(
+              letter,
+              letter.template,
+              letterSubjectForRender(letter),
+              await this.findSubjectProfile(letter),
+            ),
+          }
+        : {}),
     });
   }
 
@@ -404,18 +426,15 @@ export class LettersService {
   }
 
   /**
-   * PATCH /letters/:id — HR / Admin / CEO can change a letter's fields at any point until the
-   * employee signs it. Editing a letter the CEO already signed (CEO_SIGNED / SENT_TO_EMPLOYEE)
-   * removes that signature and returns it to DRAFT, so the changed version is signed again; if it
-   * had already been sent, the employee is told it was withdrawn for changes.
+   * PATCH /letters/:id — HR / Admin / CEO can change everything about a letter (fields, notes and
+   * its wording) until the CEO signs it. Once the CEO has signed, the letter is locked: to change
+   * it, create a new letter.
    */
   async updateLetter(id: number, dto: UpdateLetterDto, caller: JwtUserPayload): Promise<LetterDto> {
     const letter = await this.loadLetterWithRelations(id);
     if (!EDITABLE_LETTER_STATUSES.includes(letter.status)) {
       throw new ConflictException(
-        letter.status === LetterStatus.SIGNED
-          ? 'This letter is already signed by the employee — create a new letter instead'
-          : `A ${letter.status.toLowerCase()} letter can't be edited`,
+        'This letter has been signed by the CEO and can no longer be changed — create a new letter instead',
       );
     }
     const fieldsChanged =
@@ -423,41 +442,36 @@ export class LettersService {
     // The Notes box is edited with the fields, under the same rules (client feedback, Nov 2026).
     const notesChanged =
       dto.notes !== undefined && dto.notes.trim() !== (await this.letterNotes(id)).trim();
-    if (!fieldsChanged && !notesChanged) return toLetterDto(letter);
+    // Blank wording would print an empty letter — treat it as "back to the template".
+    const newBody =
+      dto.bodyHtml === undefined ? undefined : dto.bodyHtml?.trim() ? dto.bodyHtml : null;
+    const bodyChanged = newBody !== undefined && newBody !== letter.bodyHtml;
+    if (!fieldsChanged && !notesChanged && !bodyChanged) return toLetterDto(letter);
     if (notesChanged) {
       await this.notesService.replaceForRecord('LETTER', id, dto.notes ?? '', caller.sub);
     }
 
-    const wasSentToEmployee = letter.status === LetterStatus.SENT_TO_EMPLOYEE;
-    const ceoSigned = letter.status === LetterStatus.CEO_SIGNED || wasSentToEmployee;
     letter.fieldValues = dto.fieldValues;
-    if (ceoSigned) {
-      await this.signaturesRepo.delete({ letterId: id, signerRole: RoleName.CEO });
-      letter.status = LetterStatus.DRAFT;
-    }
+    if (bodyChanged) letter.bodyHtml = newBody;
     await this.lettersRepo.save(letter);
 
     // Drafts are saved often — only edits made after the letter left HR show on its timeline.
-    if (letter.status !== LetterStatus.DRAFT || ceoSigned) {
+    if (letter.status !== LetterStatus.DRAFT) {
       await this.logEvent(
         id,
         caller.sub,
         LetterEventAction.EDITED,
-        ceoSigned ? "The CEO's signature was removed — submit it to the CEO again" : null,
+        bodyChanged
+          ? newBody === null
+            ? 'Letter wording reset to the template'
+            : 'Letter wording edited'
+          : null,
       );
     }
-    // Keep the PDF in step with the fields, so "View PDF" shows the edited version.
+    // Keep the PDF in step with the edits, so "View PDF" shows the edited version.
     if (letter.pdfPath) await this.renderAndStorePdf(letter);
 
-    if (wasSentToEmployee) {
-      await this.notifyLetter(
-        [letter.subjectUserId],
-        `${letter.template.name} was withdrawn for changes`,
-        letter,
-        'HR is updating this letter. You will get the new version to sign once it is ready.',
-      );
-    }
-    return toLetterDto(await this.loadLetterWithRelations(id));
+    return this.getLetter(id, caller);
   }
 
   /** The letter's Notes as one text (normally a single note, written on create or edit). */
@@ -547,6 +561,8 @@ export class LettersService {
     const payload = JSON.stringify({
       values: resolved.map((f) => ({ key: f.key, value: f.value })),
       templateVersion: template.version,
+      // Only when HR rewrote the wording, so hashes of template-worded letters are unchanged.
+      ...(letter.bodyHtml != null ? { bodyHtml: letter.bodyHtml } : {}),
     });
     return createHash('sha256').update(payload).digest('hex');
   }

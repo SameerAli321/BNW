@@ -3,6 +3,7 @@ import { useBoolean } from 'minimal-shared/hooks';
 
 import Grid from '@mui/material/Grid';
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import TextField from '@mui/material/TextField';
@@ -31,7 +32,6 @@ import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
 import { PdfViewerDialog } from 'src/components/pdf-viewer';
-import { ConfirmDialog } from 'src/components/custom-dialog';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
@@ -41,6 +41,7 @@ import { LetterTimeline } from '../letter-timeline';
 import { LetterSignDialog } from '../letter-sign-dialog';
 import { LetterStatusLabel } from '../letter-status-label';
 import { LetterManualFields } from '../letter-manual-fields';
+import { LetterEditTextDialog } from '../letter-edit-text-dialog';
 import { LetterRequestChangesDialog } from '../letter-request-changes-dialog';
 import { LetterSendToEmployeeDialog } from '../letter-send-to-employee-dialog';
 
@@ -54,14 +55,8 @@ import { LetterSendToEmployeeDialog } from '../letter-send-to-employee-dialog';
  * backend is the real gate; a fetch error here just shows an inline message, same pattern as the
  * Sprint 2 E-record page.
  */
-/** Everything up to the employee's signature can still be edited (same rule as the backend). */
-const EDITABLE_STATUSES: string[] = [
-  'DRAFT',
-  'CHANGES_REQUESTED',
-  'PENDING_CEO',
-  'CEO_SIGNED',
-  'SENT_TO_EMPLOYEE',
-];
+/** Everything can be changed until the CEO signs; then the letter is locked (same rule as the backend). */
+const EDITABLE_STATUSES: string[] = ['DRAFT', 'CHANGES_REQUESTED', 'PENDING_CEO'];
 
 export function LetterDetailView() {
   const { id = '' } = useParams();
@@ -81,7 +76,7 @@ export function LetterDetailView() {
   const requestChangesDialog = useBoolean();
   const sendToEmployeeDialog = useBoolean();
   const pdfViewer = useBoolean();
-  const confirmResign = useBoolean();
+  const editTextDialog = useBoolean();
 
   if (letterLoading) {
     return (
@@ -112,11 +107,18 @@ export function LetterDetailView() {
   const isCeo = currentRole === 'CEO';
   const isSelfSubject = !!currentUserId && currentUserId === letter.subjectUserId;
 
-  // Fields stay editable until the employee signs; after the CEO has signed, saving removes the
-  // signature and sends the letter back to Draft (confirmed first — see handleSaveFields).
-  const canEditFields = (isHrAdmin || isCeo) && EDITABLE_STATUSES.includes(letter.status);
-  const editRemovesCeoSignature =
-    letter.status === 'CEO_SIGNED' || letter.status === 'SENT_TO_EMPLOYEE';
+  // Fields, notes and the letter's wording can all be changed until the CEO signs; after that the
+  // letter is locked.
+  const canEdit = (isHrAdmin || isCeo) && EDITABLE_STATUSES.includes(letter.status);
+  const canEditText = canEdit && letter.bodyHtml !== undefined;
+  const isLocked = (isHrAdmin || isCeo) && !canEdit;
+  // Once the wording has been rewritten, names and details are changed in the text itself.
+  const canEditFields = canEdit && !letter.hasCustomBody;
+  const latestCeoComment =
+    letter.status === 'CHANGES_REQUESTED'
+      ? ([...(letter.events ?? [])].reverse().find((e) => e.action === 'CHANGES_REQUESTED')
+          ?.comment ?? null)
+      : null;
   const canSubmitToCeo =
     isHrAdmin && (letter.status === 'DRAFT' || letter.status === 'CHANGES_REQUESTED');
   // The CEO can render / download at any status too, same as HR/Admin.
@@ -127,7 +129,7 @@ export function LetterDetailView() {
   const canDownload = letter.hasPdf;
 
   const hasAnyAction =
-    canEditFields || canPreview || canDownload || canCeoAct || canSendToEmployee || canEmployeeSign;
+    canEdit || canPreview || canDownload || canCeoAct || canSendToEmployee || canEmployeeSign;
 
   // When nobody's role/the letter's current status gives the viewer anything to do (e.g. the CEO
   // looking at a letter they already signed, waiting on HR to send it on), say so explicitly
@@ -164,24 +166,18 @@ export function LetterDetailView() {
   const notesValue = editNotes ?? letter.notes ?? '';
   const hasEdits = !!editValues || editNotes !== null;
 
+  const handleSaveText = (bodyHtml: string | null) =>
+    updateLetter(letter.id, { fieldValues: letter.fieldValues, bodyHtml }).then(() => undefined);
+
   const handleSaveFields = async () => {
     if (!hasEdits) return;
-    if (editRemovesCeoSignature && !confirmResign.value) {
-      confirmResign.onTrue();
-      return;
-    }
-    confirmResign.onFalse();
     setSaving(true);
     try {
       await updateLetter(letter.id, {
         fieldValues: values,
         ...(editNotes !== null ? { notes: editNotes } : {}),
       });
-      toast.success(
-        editRemovesCeoSignature
-          ? 'Saved — the letter is back in Draft. Submit it to the CEO to sign again.'
-          : 'Saved!'
-      );
+      toast.success('Saved!');
       setEditValues(null);
       setEditNotes(null);
     } catch (error) {
@@ -267,6 +263,21 @@ export function LetterDetailView() {
                 <LetterStatusLabel status={letter.status} />
               </Stack>
 
+              {isLocked && (
+                <Alert severity="info" icon={<Iconify icon="solar:lock-password-outline" />} sx={{ mb: 3 }}>
+                  The CEO has signed this letter, so it can no longer be changed. To change it,
+                  create a new letter.
+                </Alert>
+              )}
+
+              {canEdit && letter.hasCustomBody && (
+                <Alert severity="info" sx={{ mb: 3 }}>
+                  This letter&apos;s wording was edited, so names and details are changed in the
+                  letter text. Use <strong>Edit letter text</strong>, or reset it to the template
+                  wording to use these fields again.
+                </Alert>
+              )}
+
               <LetterManualFields
                 fields={fieldsSchema}
                 values={values}
@@ -283,7 +294,7 @@ export function LetterDetailView() {
                 helperText="Everyone who sees this letter, including the employee, will see this note."
                 value={notesValue}
                 onChange={(event) => setEditNotes(event.target.value.slice(0, 2000))}
-                disabled={!canEditFields}
+                disabled={!canEdit}
                 sx={{ mt: 3 }}
               />
 
@@ -292,9 +303,21 @@ export function LetterDetailView() {
                 alignItems={{ xs: 'stretch', sm: 'center' }}
                 sx={{ mt: 3, flexWrap: 'wrap', gap: 1.5 }}
               >
-                {canEditFields && hasEdits && (
+                {canEdit && hasEdits && (
                   <Button variant="contained" loading={saving} onClick={handleSaveFields}>
                     Save changes
+                  </Button>
+                )}
+
+                {canEditText && (
+                  <Button
+                    variant="outlined"
+                    color={letter.status === 'CHANGES_REQUESTED' ? 'warning' : 'inherit'}
+                    startIcon={<Iconify icon="solar:pen-bold" />}
+                    onClick={editTextDialog.onTrue}
+                    disabled={busy || hasEdits}
+                  >
+                    Edit letter text
                   </Button>
                 )}
 
@@ -443,21 +466,16 @@ export function LetterDetailView() {
         />
       )}
 
-      <ConfirmDialog
-          open={confirmResign.value}
-          onClose={confirmResign.onFalse}
-          title="Edit a signed letter?"
-          content={
-            letter.status === 'SENT_TO_EMPLOYEE'
-              ? `This letter was already sent to ${letter.subjectName}. Saving your changes withdraws it, removes the CEO's signature and moves it back to Draft — submit it to the CEO again, then send the new version.`
-              : "Saving your changes removes the CEO's signature and moves the letter back to Draft — submit it to the CEO to sign the new version."
-          }
-          action={
-            <Button variant="contained" color="warning" loading={saving} onClick={handleSaveFields}>
-              Save and send back to Draft
-            </Button>
-          }
+      {canEditText && (
+        <LetterEditTextDialog
+          open={editTextDialog.value}
+          onClose={editTextDialog.onFalse}
+          initialHtml={letter.bodyHtml ?? ''}
+          hasCustomBody={!!letter.hasCustomBody}
+          ceoComment={latestCeoComment}
+          onSave={handleSaveText}
         />
+      )}
 
       {canDownload && (
         <PdfViewerDialog
