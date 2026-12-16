@@ -10,6 +10,7 @@ import Typography from '@mui/material/Typography';
 
 import { Iconify } from 'src/components/iconify';
 
+import { PolicyHandbookDownloadButton } from './policy-handbook-download-button';
 import { AnimatedAboutHeading, AnimatedAboutBackdrop } from './animated-about-heading';
 
 // ----------------------------------------------------------------------
@@ -240,6 +241,11 @@ export function PolicyHandbookHero({
                   {readAll ? 'Sign the handbook' : readCount ? 'Continue reading' : 'Start reading'}
                 </Button>
               )}
+              <PolicyHandbookDownloadButton
+                color="inherit"
+                size="large"
+                sx={{ borderColor: 'rgba(255,255,255,0.4)' }}
+              />
               {canEdit && (
                 <Button
                   color="inherit"

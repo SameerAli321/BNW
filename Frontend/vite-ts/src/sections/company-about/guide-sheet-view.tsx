@@ -19,6 +19,7 @@ import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
+import { PolicyHandbookDownloadButton } from './policy-handbook-download-button';
 import {
   OFFICE_GUIDE_INTRO,
   OFFICE_GUIDE_TITLE,
@@ -143,14 +144,17 @@ export function GuideSheetView() {
                 </Typography>
               </Box>
             </Stack>
-            <Button
-              component={RouterLink}
-              href={paths.dashboard.policyHandbook}
-              variant="contained"
-              endIcon={<Iconify icon="eva:arrow-ios-forward-fill" />}
-            >
-              {ack?.acknowledged ? 'Open the handbook' : 'Read & acknowledge'}
-            </Button>
+            <Stack direction="row" flexWrap="wrap" sx={{ gap: 1.5 }}>
+              <PolicyHandbookDownloadButton color="inherit" />
+              <Button
+                component={RouterLink}
+                href={paths.dashboard.policyHandbook}
+                variant="contained"
+                endIcon={<Iconify icon="eva:arrow-ios-forward-fill" />}
+              >
+                {ack?.acknowledged ? 'Open the handbook' : 'Read & acknowledge'}
+              </Button>
+            </Stack>
           </Card>
         </Grid>
       </Grid>
