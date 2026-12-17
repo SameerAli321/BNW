@@ -434,24 +434,8 @@ export const POLICY_SECTIONS: PolicySection[] = [
         ],
       },
       {
-        id: 'leave-carryover',
-        number: '6.4',
-        title: 'Carryover and Unused Leave',
-        blocks: [
-          {
-            kind: 'p',
-            text: 'Unused statutory leave should normally be taken within the applicable leave year.',
-          },
-          {
-            kind: 'highlight',
-            title: 'Carry forward up to 5 days',
-            text: 'Employees who do not use all their annual leave during the calendar year may carry forward a maximum of 5 unused annual leave days to the following year. Any unused annual leave exceeding this limit will not be carried forward.',
-          },
-        ],
-      },
-      {
         id: 'leave-sickness',
-        number: '6.5',
+        number: '6.4',
         title: 'Sickness and Medical Absence Policy',
         blocks: [
           {
@@ -771,13 +755,6 @@ export const POLICY_QUICK_FACTS: PolicyQuickFact[] = [
     label: 'Leave notice',
     value: '3 days · 1 week · 2 weeks',
     detail: 'For 1 day · 2–5 days · more than 5 days off',
-    sectionId: 'leave',
-  },
-  {
-    icon: 'solar:restart-bold',
-    label: 'Carry forward',
-    value: 'Up to 5 days',
-    detail: 'Unused leave above 5 days is not carried over',
     sectionId: 'leave',
   },
   {
