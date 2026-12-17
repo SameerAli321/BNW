@@ -382,459 +382,485 @@ export class LetterPdfRendererService {
       withNotes(fillLetterPlaceholders(letterBodySource(letter, template), values), notes),
     );
 
-    const pdfDoc = await PDFDocument.create();
-    pdfDoc.setTitle(`${template.name} — ${values['employee.fullName']}`);
-    // Body in Times, like the owner's letters; the letterhead itself uses Helvetica.
-    const fonts = {
-      regular: await pdfDoc.embedFont(StandardFonts.TimesRoman),
-      bold: await pdfDoc.embedFont(StandardFonts.TimesRomanBold),
-      italic: await pdfDoc.embedFont(StandardFonts.TimesRomanItalic),
-      boldItalic: await pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic),
-      signature: await pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic),
-      headRegular: await pdfDoc.embedFont(StandardFonts.Helvetica),
-      headBold: await pdfDoc.embedFont(StandardFonts.HelveticaBold),
-    };
-    const mark = await pdfDoc.embedPng(await readFile(LETTERHEAD_MARK_PATH));
-    const fontFor = (run: { bold: boolean; italic: boolean }) =>
-      run.bold
-        ? run.italic
-          ? fonts.boldItalic
-          : fonts.bold
-        : run.italic
-          ? fonts.italic
-          : fonts.regular;
+    // Lays the whole letter out with the body text and its spacing scaled by `s` (1 = normal).
+    const build = async (s: number): Promise<PDFDocument> => {
+      const pdfDoc = await PDFDocument.create();
+      pdfDoc.setTitle(`${template.name} — ${values['employee.fullName']}`);
+      // Body in Times, like the owner's letters; the letterhead itself uses Helvetica.
+      const fonts = {
+        regular: await pdfDoc.embedFont(StandardFonts.TimesRoman),
+        bold: await pdfDoc.embedFont(StandardFonts.TimesRomanBold),
+        italic: await pdfDoc.embedFont(StandardFonts.TimesRomanItalic),
+        boldItalic: await pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic),
+        signature: await pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic),
+        headRegular: await pdfDoc.embedFont(StandardFonts.Helvetica),
+        headBold: await pdfDoc.embedFont(StandardFonts.HelveticaBold),
+      };
+      const mark = await pdfDoc.embedPng(await readFile(LETTERHEAD_MARK_PATH));
+      const fontFor = (run: { bold: boolean; italic: boolean }) =>
+        run.bold
+          ? run.italic
+            ? fonts.boldItalic
+            : fonts.bold
+          : run.italic
+            ? fonts.italic
+            : fonts.regular;
 
-    // Standard fonts are WinAnsi-only; swap anything outside that set rather than throwing.
-    const charsets = new Map<PDFFont, Set<number>>();
-    const safeText = (font: PDFFont, text: string) => {
-      let charset = charsets.get(font);
-      if (!charset) {
-        charset = new Set(font.getCharacterSet());
-        charsets.set(font, charset);
-      }
-      return Array.from(text, (ch) => (charset!.has(ch.codePointAt(0)!) ? ch : '?')).join('');
-    };
+      // Standard fonts are WinAnsi-only; swap anything outside that set rather than throwing.
+      const charsets = new Map<PDFFont, Set<number>>();
+      const safeText = (font: PDFFont, text: string) => {
+        let charset = charsets.get(font);
+        if (!charset) {
+          charset = new Set(font.getCharacterSet());
+          charsets.set(font, charset);
+        }
+        return Array.from(text, (ch) => (charset!.has(ch.codePointAt(0)!) ? ch : '?')).join('');
+      };
 
-    const pageWidth = 595.28; // A4 portrait, points
-    const pageHeight = 841.89;
-    const margin = 62;
-    const contentWidth = pageWidth - margin * 2;
-    const contentTop = pageHeight - 150; // below the letterhead rule
-    const contentBottom = 125; // above the website line + address bar
-    const black = rgb(0, 0, 0);
-    const grey = rgb(0.45, 0.45, 0.45);
-    const white = rgb(1, 1, 1);
+      const pageWidth = 595.28; // A4 portrait, points
+      const pageHeight = 841.89;
+      const margin = 62;
+      const contentWidth = pageWidth - margin * 2;
+      const contentTop = pageHeight - 150; // below the letterhead rule
+      const contentBottom = 125; // above the website line + address bar
+      const black = rgb(0, 0, 0);
+      const grey = rgb(0.45, 0.45, 0.45);
+      const white = rgb(1, 1, 1);
 
-    // Letterhead + footer, drawn on every page.
-    const drawLetterhead = (p: PDFPage) => {
-      // Logo: round mark, green "BNW", blue company line.
-      p.drawImage(mark, { x: margin, y: pageHeight - 94, width: 34, height: 34 });
-      p.drawText('BNW', {
-        x: margin + 40,
-        y: pageHeight - 92,
-        size: 40,
-        font: fonts.headBold,
-        color: BRAND_GREEN,
-      });
-      p.drawText(LETTERHEAD.subtitle, {
-        x: margin,
-        y: pageHeight - 104,
-        size: 6.6,
-        font: fonts.headBold,
-        color: BRAND_BLUE,
-      });
+      // Letterhead + footer, drawn on every page.
+      const drawLetterhead = (p: PDFPage) => {
+        // Logo: round mark, green "BNW", blue company line.
+        p.drawImage(mark, { x: margin, y: pageHeight - 94, width: 34, height: 34 });
+        p.drawText('BNW', {
+          x: margin + 40,
+          y: pageHeight - 92,
+          size: 40,
+          font: fonts.headBold,
+          color: BRAND_GREEN,
+        });
+        p.drawText(LETTERHEAD.subtitle, {
+          x: margin,
+          y: pageHeight - 104,
+          size: 6.6,
+          font: fonts.headBold,
+          color: BRAND_BLUE,
+        });
 
-      // Contacts, top right, each with a small green icon tile.
-      const contactX = pageWidth - margin - 170;
-      LETTERHEAD.contacts.forEach((line, i) => {
-        const lineY = pageHeight - 72 - i * 14.5;
-        p.drawRectangle({ x: contactX, y: lineY - 1.5, width: 9, height: 9, color: BRAND_GREEN });
-        p.drawText(line, {
-          x: contactX + 15,
-          y: lineY,
-          size: 9.5,
+        // Contacts, top right, each with a small green icon tile.
+        const contactX = pageWidth - margin - 170;
+        LETTERHEAD.contacts.forEach((line, i) => {
+          const lineY = pageHeight - 72 - i * 14.5;
+          p.drawRectangle({ x: contactX, y: lineY - 1.5, width: 9, height: 9, color: BRAND_GREEN });
+          p.drawText(line, {
+            x: contactX + 15,
+            y: lineY,
+            size: 9.5,
+            font: fonts.headRegular,
+            color: BRAND_BLUE,
+          });
+        });
+
+        // Two-tone rule under the header: green, then blue on the right.
+        const ruleY = pageHeight - 114;
+        const split = margin + contentWidth * 0.62;
+        p.drawLine({
+          start: { x: margin - 14, y: ruleY },
+          end: { x: split, y: ruleY },
+          thickness: 3,
+          color: BRAND_GREEN,
+        });
+        p.drawLine({
+          start: { x: split, y: ruleY },
+          end: { x: pageWidth - margin + 6, y: ruleY },
+          thickness: 3,
+          color: BRAND_BLUE,
+        });
+
+        // Footer: website line, then the rounded green address bar.
+        const siteSize = 10.5;
+        const siteWidth = fonts.headRegular.widthOfTextAtSize(LETTERHEAD.website, siteSize);
+        const siteX = (pageWidth - siteWidth) / 2 + 8;
+        p.drawRectangle({ x: siteX - 16, y: 100, width: 10, height: 10, color: BRAND_GREEN });
+        p.drawText(LETTERHEAD.website, {
+          x: siteX,
+          y: 101,
+          size: siteSize,
           font: fonts.headRegular,
           color: BRAND_BLUE,
         });
-      });
 
-      // Two-tone rule under the header: green, then blue on the right.
-      const ruleY = pageHeight - 114;
-      const split = margin + contentWidth * 0.62;
-      p.drawLine({
-        start: { x: margin - 14, y: ruleY },
-        end: { x: split, y: ruleY },
-        thickness: 3,
-        color: BRAND_GREEN,
-      });
-      p.drawLine({
-        start: { x: split, y: ruleY },
-        end: { x: pageWidth - margin + 6, y: ruleY },
-        thickness: 3,
-        color: BRAND_BLUE,
-      });
+        const barX = margin;
+        const barW = contentWidth;
+        const barH = 26;
+        const barTop = 88; // from the bottom edge
+        const r = barH / 2;
+        p.drawSvgPath(
+          `M ${r} 0 H ${barW - r} A ${r} ${r} 0 0 1 ${barW - r} ${barH} H ${r} A ${r} ${r} 0 0 1 ${r} 0 Z`,
+          { x: barX, y: barTop, color: BRAND_GREEN },
+        );
+        const addrSize = 9.5;
+        const addrWidth = fonts.headRegular.widthOfTextAtSize(LETTERHEAD.address, addrSize);
+        const addrX = barX + (barW - addrWidth) / 2 + 7;
+        const addrY = barTop - barH / 2 - addrSize / 2 + 2.5;
+        p.drawRectangle({ x: addrX - 15, y: addrY - 1, width: 9, height: 9, color: white });
+        p.drawText(LETTERHEAD.address, {
+          x: addrX,
+          y: addrY,
+          size: addrSize,
+          font: fonts.headRegular,
+          color: white,
+        });
+      };
 
-      // Footer: website line, then the rounded green address bar.
-      const siteSize = 10.5;
-      const siteWidth = fonts.headRegular.widthOfTextAtSize(LETTERHEAD.website, siteSize);
-      const siteX = (pageWidth - siteWidth) / 2 + 8;
-      p.drawRectangle({ x: siteX - 16, y: 100, width: 10, height: 10, color: BRAND_GREEN });
-      p.drawText(LETTERHEAD.website, {
-        x: siteX,
-        y: 101,
-        size: siteSize,
-        font: fonts.headRegular,
-        color: BRAND_BLUE,
-      });
+      const addPage = () => {
+        const p = pdfDoc.addPage([pageWidth, pageHeight]);
+        drawLetterhead(p);
+        return p;
+      };
+      let page: PDFPage = addPage();
+      let y = contentTop;
 
-      const barX = margin;
-      const barW = contentWidth;
-      const barH = 26;
-      const barTop = 88; // from the bottom edge
-      const r = barH / 2;
-      p.drawSvgPath(
-        `M ${r} 0 H ${barW - r} A ${r} ${r} 0 0 1 ${barW - r} ${barH} H ${r} A ${r} ${r} 0 0 1 ${r} 0 Z`,
-        { x: barX, y: barTop, color: BRAND_GREEN },
-      );
-      const addrSize = 9.5;
-      const addrWidth = fonts.headRegular.widthOfTextAtSize(LETTERHEAD.address, addrSize);
-      const addrX = barX + (barW - addrWidth) / 2 + 7;
-      const addrY = barTop - barH / 2 - addrSize / 2 + 2.5;
-      p.drawRectangle({ x: addrX - 15, y: addrY - 1, width: 9, height: 9, color: white });
-      p.drawText(LETTERHEAD.address, {
-        x: addrX,
-        y: addrY,
-        size: addrSize,
-        font: fonts.headRegular,
-        color: white,
-      });
-    };
-
-    const addPage = () => {
-      const p = pdfDoc.addPage([pageWidth, pageHeight]);
-      drawLetterhead(p);
-      return p;
-    };
-    let page: PDFPage = addPage();
-    let y = contentTop;
-
-    const ensureSpace = (height: number) => {
-      if (y - height < contentBottom) {
-        page = addPage();
-        y = contentTop;
-      }
-    };
-    const drawSimple = (
-      text: string,
-      opts: { font?: PDFFont; size?: number; color?: ReturnType<typeof rgb> } = {},
-    ) => {
-      const font = opts.font ?? fonts.regular;
-      const size = opts.size ?? 11;
-      ensureSpace(size * 1.5);
-      y -= size;
-      page.drawText(safeText(font, text), { x: margin, y, size, font, color: opts.color ?? black });
-      y -= size * 0.5;
-    };
-
-    // Body
-    type Word = { text: string; font: PDFFont; spaceBefore: boolean };
-    const lineWidthOf = (line: Word[], size: number) =>
-      line.reduce(
-        (w, wd) =>
-          w +
-          wd.font.widthOfTextAtSize(wd.text, size) +
-          (wd.spaceBefore ? wd.font.widthOfTextAtSize(' ', size) : 0),
-        0,
-      );
-    /** Word-wraps runs into lines that fit `maxWidth`; `pick` chooses each run's font. */
-    const wrapRuns = (
-      runs: TextRun[],
-      maxWidth: number,
-      size: number,
-      pick: (run: TextRun) => PDFFont,
-    ): Word[][] => {
-      const lines: Word[][] = [[]];
-      let pendingSpace = false;
-      for (const run of runs) {
-        if (run.text === '\n') {
-          lines.push([]);
-          pendingSpace = false;
-          continue;
+      const ensureSpace = (height: number) => {
+        if (y - height < contentBottom) {
+          page = addPage();
+          y = contentTop;
         }
-        const font = pick(run);
-        for (const piece of run.text.split(/( +)/)) {
-          if (!piece) continue;
-          if (piece.startsWith(' ')) {
-            pendingSpace = true;
+      };
+      const drawSimple = (
+        text: string,
+        opts: { font?: PDFFont; size?: number; color?: ReturnType<typeof rgb> } = {},
+      ) => {
+        const font = opts.font ?? fonts.regular;
+        const size = (opts.size ?? 11) * s;
+        ensureSpace(size * 1.5);
+        y -= size;
+        page.drawText(safeText(font, text), {
+          x: margin,
+          y,
+          size,
+          font,
+          color: opts.color ?? black,
+        });
+        y -= size * 0.5;
+      };
+
+      // Body
+      type Word = { text: string; font: PDFFont; spaceBefore: boolean };
+      const lineWidthOf = (line: Word[], size: number) =>
+        line.reduce(
+          (w, wd) =>
+            w +
+            wd.font.widthOfTextAtSize(wd.text, size) +
+            (wd.spaceBefore ? wd.font.widthOfTextAtSize(' ', size) : 0),
+          0,
+        );
+      /** Word-wraps runs into lines that fit `maxWidth`; `pick` chooses each run's font. */
+      const wrapRuns = (
+        runs: TextRun[],
+        maxWidth: number,
+        size: number,
+        pick: (run: TextRun) => PDFFont,
+      ): Word[][] => {
+        const lines: Word[][] = [[]];
+        let pendingSpace = false;
+        for (const run of runs) {
+          if (run.text === '\n') {
+            lines.push([]);
+            pendingSpace = false;
             continue;
           }
-          const text = safeText(font, piece);
-          const line = lines[lines.length - 1];
-          const word = { text, font, spaceBefore: pendingSpace && line.length > 0 };
-          const wordWidth =
-            font.widthOfTextAtSize(text, size) +
-            (word.spaceBefore ? font.widthOfTextAtSize(' ', size) : 0);
-          if (line.length > 0 && lineWidthOf(line, size) + wordWidth > maxWidth) {
-            lines.push([{ ...word, spaceBefore: false }]);
-          } else {
-            line.push(word);
+          const font = pick(run);
+          for (const piece of run.text.split(/( +)/)) {
+            if (!piece) continue;
+            if (piece.startsWith(' ')) {
+              pendingSpace = true;
+              continue;
+            }
+            const text = safeText(font, piece);
+            const line = lines[lines.length - 1];
+            const word = { text, font, spaceBefore: pendingSpace && line.length > 0 };
+            const wordWidth =
+              font.widthOfTextAtSize(text, size) +
+              (word.spaceBefore ? font.widthOfTextAtSize(' ', size) : 0);
+            if (line.length > 0 && lineWidthOf(line, size) + wordWidth > maxWidth) {
+              lines.push([{ ...word, spaceBefore: false }]);
+            } else {
+              line.push(word);
+            }
+            pendingSpace = false;
           }
-          pendingSpace = false;
         }
-      }
-      return lines;
-    };
-    /** Draws one wrapped line with its top at `top`. */
-    const drawWords = (line: Word[], x: number, top: number, size: number) => {
-      // Draw each same-font stretch as one string — pdf-lib's measured widths include kerning
-      // but drawn text doesn't, so positioning word by word makes words run together.
-      let i = 0;
-      while (i < line.length) {
-        const font = line[i].font;
-        if (line[i].spaceBefore) x += font.widthOfTextAtSize(' ', size);
-        let text = line[i].text;
-        i += 1;
-        while (i < line.length && line[i].font === font) {
-          text += (line[i].spaceBefore ? ' ' : '') + line[i].text;
+        return lines;
+      };
+      /** Draws one wrapped line with its top at `top`. */
+      const drawWords = (line: Word[], x: number, top: number, size: number) => {
+        // Draw each same-font stretch as one string — pdf-lib's measured widths include kerning
+        // but drawn text doesn't, so positioning word by word makes words run together.
+        let i = 0;
+        while (i < line.length) {
+          const font = line[i].font;
+          if (line[i].spaceBefore) x += font.widthOfTextAtSize(' ', size);
+          let text = line[i].text;
           i += 1;
+          while (i < line.length && line[i].font === font) {
+            text += (line[i].spaceBefore ? ' ' : '') + line[i].text;
+            i += 1;
+          }
+          page.drawText(text, { x, y: top - size, size, font, color: black });
+          x += font.widthOfTextAtSize(text, size);
         }
-        page.drawText(text, { x, y: top - size, size, font, color: black });
-        x += font.widthOfTextAtSize(text, size);
-      }
-    };
+      };
 
-    const headingFont = () => fonts.headBold;
-    const ruleGrey = rgb(0.8, 0.8, 0.8);
-    for (const [index, block] of blocks.entries()) {
-      const previous = blocks[index - 1];
-      if (block.kind === 'table') {
-        // Bordered two-column table (label | value), header cells shaded — the contract's
-        // "Employee details" grid. Each row is kept whole on one page.
-        const cellSize = 10.5;
-        const cellLine = 14;
-        const pad = 6;
-        const columns = Math.max(...block.rows.map((row) => row.length), 1);
-        const widths =
-          columns === 2
-            ? [contentWidth * 0.35, contentWidth * 0.65]
-            : Array.from({ length: columns }, () => contentWidth / columns);
-        for (const row of block.rows) {
-          const cells = row.map((cell, i) => ({
-            cell,
-            lines: wrapRuns(cell.runs, widths[i] - pad * 2, cellSize, (run) =>
-              cell.header || run.bold ? fonts.bold : run.italic ? fonts.italic : fonts.regular,
-            ),
-          }));
-          const rowHeight =
-            Math.max(...cells.map((c) => c.lines.length), 1) * cellLine + pad * 2 - 2;
-          ensureSpace(rowHeight);
-          let x = margin;
-          cells.forEach(({ cell, lines }, i) => {
-            page.drawRectangle({
-              x,
-              y: y - rowHeight,
-              width: widths[i],
-              height: rowHeight,
-              color: cell.header ? rgb(0.95, 0.95, 0.95) : white,
-              borderColor: ruleGrey,
-              borderWidth: 0.75,
+      const headingFont = () => fonts.headBold;
+      const ruleGrey = rgb(0.8, 0.8, 0.8);
+      for (const [index, block] of blocks.entries()) {
+        const previous = blocks[index - 1];
+        if (block.kind === 'table') {
+          // Bordered two-column table (label | value), header cells shaded — the contract's
+          // "Employee details" grid. Each row is kept whole on one page.
+          const cellSize = 10.5 * s;
+          const cellLine = 14 * s;
+          const pad = 6 * s;
+          const columns = Math.max(...block.rows.map((row) => row.length), 1);
+          const widths =
+            columns === 2
+              ? [contentWidth * 0.35, contentWidth * 0.65]
+              : Array.from({ length: columns }, () => contentWidth / columns);
+          for (const row of block.rows) {
+            const cells = row.map((cell, i) => ({
+              cell,
+              lines: wrapRuns(cell.runs, widths[i] - pad * 2, cellSize, (run) =>
+                cell.header || run.bold ? fonts.bold : run.italic ? fonts.italic : fonts.regular,
+              ),
+            }));
+            const rowHeight =
+              Math.max(...cells.map((c) => c.lines.length), 1) * cellLine + pad * 2 - 2;
+            ensureSpace(rowHeight);
+            let x = margin;
+            cells.forEach(({ cell, lines }, i) => {
+              page.drawRectangle({
+                x,
+                y: y - rowHeight,
+                width: widths[i],
+                height: rowHeight,
+                color: cell.header ? rgb(0.95, 0.95, 0.95) : white,
+                borderColor: ruleGrey,
+                borderWidth: 0.75,
+              });
+              lines.forEach((line, n) =>
+                drawWords(line, x + pad, y - pad - n * cellLine, cellSize),
+              );
+              x += widths[i];
             });
-            lines.forEach((line, n) => drawWords(line, x + pad, y - pad - n * cellLine, cellSize));
-            x += widths[i];
+            y -= rowHeight;
+          }
+          y -= 14 * s;
+          continue;
+        }
+
+        if (block.style === 'h1') {
+          const hSize = 17 * s;
+          for (const line of wrapRuns(block.runs, contentWidth, hSize, headingFont)) {
+            ensureSpace(26 * s);
+            drawWords(line, margin + (contentWidth - lineWidthOf(line, hSize)) / 2, y, hSize);
+            y -= 26 * s;
+          }
+          y -= 4 * s;
+          continue;
+        }
+
+        if (block.style === 'h2') {
+          // Section heading with a thin rule under it; kept on the page with the text that follows.
+          const hSize = 10.5 * s;
+          ensureSpace(60 * s);
+          y -= 4 * s;
+          for (const line of wrapRuns(block.runs, contentWidth, hSize, headingFont)) {
+            drawWords(line, margin, y, hSize);
+            y -= 15 * s;
+          }
+          y -= 2;
+          page.drawLine({
+            start: { x: margin, y },
+            end: { x: margin + contentWidth, y },
+            thickness: 0.75,
+            color: ruleGrey,
           });
-          y -= rowHeight;
+          y -= 10 * s;
+          continue;
         }
-        y -= 14;
-        continue;
+
+        const size = 11.5 * s;
+        // A paragraph straight after a bullet list gets a little air.
+        if (block.style === 'p' && previous?.kind === 'text' && previous.style === 'li') y -= 6 * s;
+        const lineHeight = (block.style === 'li' ? 15.5 : 16) * s;
+        const indent = block.style === 'li' ? 24 : 0;
+        const lines = wrapRuns(block.runs, contentWidth - indent, size, fontFor);
+        lines.forEach((line, n) => {
+          ensureSpace(lineHeight);
+          if (block.style === 'li' && n === 0) {
+            page.drawText('•', { x: margin + 10, y: y - size, size, font: fonts.regular });
+          }
+          const width = lineWidthOf(line, size);
+          const x =
+            block.align === 'right'
+              ? pageWidth - margin - width
+              : block.align === 'center'
+                ? margin + (contentWidth - width) / 2
+                : margin + indent;
+          drawWords(line, x, y, size);
+          y -= lineHeight;
+        });
+        y -= (block.style === 'li' ? 3 : 8) * s; // paragraph spacing
       }
 
-      if (block.style === 'h1') {
-        const hSize = 17;
-        for (const line of wrapRuns(block.runs, contentWidth, hSize, headingFont)) {
-          ensureSpace(26);
-          drawWords(line, margin + (contentWidth - lineWidthOf(line, hSize)) / 2, y, hSize);
-          y -= 26;
-        }
-        y -= 4;
-        continue;
-      }
+      const navy = rgb(0.08, 0.17, 0.45);
+      const drawAt = (
+        text: string,
+        x: number,
+        baseline: number,
+        opts: { font?: PDFFont; size?: number; color?: ReturnType<typeof rgb> } = {},
+      ) => {
+        const font = opts.font ?? fonts.regular;
+        page.drawText(safeText(font, text), {
+          x,
+          y: baseline,
+          size: opts.size ?? 11,
+          font,
+          color: opts.color ?? black,
+        });
+      };
 
-      if (block.style === 'h2') {
-        // Section heading with a thin rule under it; kept on the page with the text that follows.
-        const hSize = 10.5;
-        ensureSpace(60);
-        y -= 4;
-        for (const line of wrapRuns(block.runs, contentWidth, hSize, headingFont)) {
-          drawWords(line, margin, y, hSize);
-          y -= 15;
+      if (letter.type === LetterTemplateType.CONTRACT) {
+        // Contract: two signature lines side by side, as on the company's contract — the employee on
+        // the left, the authorised company representative (the CEO) on the right.
+        ensureSpace(170);
+        y -= 50;
+        const lineY = y;
+        const columnWidth = 205;
+        const leftX = margin;
+        const rightX = margin + contentWidth / 2 + 12;
+        if (employeeSignature) {
+          drawAt(employeeSignature.signatureText, leftX, lineY + 8, {
+            font: fonts.signature,
+            size: 18,
+            color: navy,
+          });
         }
-        y -= 2;
+        if (ceoSignature) {
+          drawAt(ceoSignature.signatureText, rightX, lineY + 8, {
+            font: fonts.signature,
+            size: 18,
+            color: navy,
+          });
+        } else {
+          drawAt('[Awaiting CEO signature]', rightX, lineY + 8, {
+            font: fonts.italic,
+            size: 10,
+            color: grey,
+          });
+        }
+        for (const x of [leftX, rightX]) {
+          page.drawLine({
+            start: { x, y: lineY },
+            end: { x: x + columnWidth, y: lineY },
+            thickness: 0.75,
+            color: black,
+          });
+        }
+        const left = [
+          { text: 'Employee Signature' },
+          { text: '' },
+          { text: `Name: ${values['employee.fullName']}` },
+          ...(employeeSignature
+            ? [
+                {
+                  text: `Digitally signed on ${employeeSignature.signedAt.toUTCString()}`,
+                  small: true,
+                },
+              ]
+            : []),
+        ];
+        const right = [
+          { text: 'Authorised Company Representative' },
+          ...(ceoSignature ? [{ text: `Name: ${signerName(ceoSignature)}` }] : [{ text: '' }]),
+          { text: 'For BNW Chartered Accountants' },
+          ...(ceoSignature
+            ? [{ text: `Digitally signed on ${ceoSignature.signedAt.toUTCString()}`, small: true }]
+            : []),
+        ];
+        for (const [x, items] of [
+          [leftX, left],
+          [rightX, right],
+        ] as const) {
+          let baseline = lineY - 18;
+          for (const item of items) {
+            if (item.text) {
+              drawAt(item.text, x, baseline, {
+                size: 'small' in item ? 8 : 11,
+                color: 'small' in item ? grey : black,
+              });
+            }
+            baseline -= 'small' in item ? 12 : 17;
+          }
+        }
+        y = lineY - 18 - 17 * 4;
+      } else {
+        // CEO signature block — kept together on one page.
+        ensureSpace(110 * s);
+        if (ceoSignature) {
+          drawSimple(ceoSignature.signatureText, { font: fonts.signature, size: 22, color: navy });
+        } else {
+          y -= 10 * s;
+          drawSimple('[Awaiting CEO signature]', { font: fonts.italic, size: 10, color: grey });
+        }
         page.drawLine({
           start: { x: margin, y },
-          end: { x: margin + contentWidth, y },
-          thickness: 0.75,
-          color: ruleGrey,
-        });
-        y -= 10;
-        continue;
-      }
-
-      const size = 11.5;
-      // A paragraph straight after a bullet list gets a little air.
-      if (block.style === 'p' && previous?.kind === 'text' && previous.style === 'li') y -= 6;
-      const lineHeight = block.style === 'li' ? 15.5 : 16;
-      const indent = block.style === 'li' ? 24 : 0;
-      const lines = wrapRuns(block.runs, contentWidth - indent, size, fontFor);
-      lines.forEach((line, n) => {
-        ensureSpace(lineHeight);
-        if (block.style === 'li' && n === 0) {
-          page.drawText('•', { x: margin + 10, y: y - size, size, font: fonts.regular });
-        }
-        const width = lineWidthOf(line, size);
-        const x =
-          block.align === 'right'
-            ? pageWidth - margin - width
-            : block.align === 'center'
-              ? margin + (contentWidth - width) / 2
-              : margin + indent;
-        drawWords(line, x, y, size);
-        y -= lineHeight;
-      });
-      y -= block.style === 'li' ? 3 : 8; // paragraph spacing
-    }
-
-    const navy = rgb(0.08, 0.17, 0.45);
-    const drawAt = (
-      text: string,
-      x: number,
-      baseline: number,
-      opts: { font?: PDFFont; size?: number; color?: ReturnType<typeof rgb> } = {},
-    ) => {
-      const font = opts.font ?? fonts.regular;
-      page.drawText(safeText(font, text), {
-        x,
-        y: baseline,
-        size: opts.size ?? 11,
-        font,
-        color: opts.color ?? black,
-      });
-    };
-
-    if (letter.type === LetterTemplateType.CONTRACT) {
-      // Contract: two signature lines side by side, as on the company's contract — the employee on
-      // the left, the authorised company representative (the CEO) on the right.
-      ensureSpace(170);
-      y -= 50;
-      const lineY = y;
-      const columnWidth = 205;
-      const leftX = margin;
-      const rightX = margin + contentWidth / 2 + 12;
-      if (employeeSignature) {
-        drawAt(employeeSignature.signatureText, leftX, lineY + 8, {
-          font: fonts.signature,
-          size: 18,
-          color: navy,
-        });
-      }
-      if (ceoSignature) {
-        drawAt(ceoSignature.signatureText, rightX, lineY + 8, {
-          font: fonts.signature,
-          size: 18,
-          color: navy,
-        });
-      } else {
-        drawAt('[Awaiting CEO signature]', rightX, lineY + 8, {
-          font: fonts.italic,
-          size: 10,
-          color: grey,
-        });
-      }
-      for (const x of [leftX, rightX]) {
-        page.drawLine({
-          start: { x, y: lineY },
-          end: { x: x + columnWidth, y: lineY },
+          end: { x: margin + 200, y },
           thickness: 0.75,
           color: black,
         });
-      }
-      const left = [
-        { text: 'Employee Signature' },
-        { text: '' },
-        { text: `Name: ${values['employee.fullName']}` },
-        ...(employeeSignature
-          ? [
-              {
-                text: `Digitally signed on ${employeeSignature.signedAt.toUTCString()}`,
-                small: true,
-              },
-            ]
-          : []),
-      ];
-      const right = [
-        { text: 'Authorised Company Representative' },
-        ...(ceoSignature ? [{ text: `Name: ${signerName(ceoSignature)}` }] : [{ text: '' }]),
-        { text: 'For BNW Chartered Accountants' },
-        ...(ceoSignature
-          ? [{ text: `Digitally signed on ${ceoSignature.signedAt.toUTCString()}`, small: true }]
-          : []),
-      ];
-      for (const [x, items] of [
-        [leftX, left],
-        [rightX, right],
-      ] as const) {
-        let baseline = lineY - 18;
-        for (const item of items) {
-          if (item.text) {
-            drawAt(item.text, x, baseline, {
-              size: 'small' in item ? 8 : 11,
-              color: 'small' in item ? grey : black,
-            });
-          }
-          baseline -= 'small' in item ? 12 : 17;
+        y -= 4;
+        if (ceoSignature) drawSimple(signerName(ceoSignature), { font: fonts.bold });
+        drawSimple('Chief Executive Officer');
+        drawSimple(COMPANY_NAME);
+        if (ceoSignature) {
+          drawSimple(`Digitally signed on ${ceoSignature.signedAt.toUTCString()}`, {
+            size: 8,
+            color: grey,
+          });
+        }
+
+        // Employee acknowledgement, once they've signed.
+        if (employeeSignature) {
+          y -= 20 * s;
+          ensureSpace(90 * s);
+          drawSimple('Acknowledged and received by', { font: fonts.bold, size: 10 });
+          drawSimple(employeeSignature.signatureText, {
+            font: fonts.signature,
+            size: 18,
+            color: navy,
+          });
+          drawSimple(signerName(employeeSignature), { size: 10 });
+          drawSimple(`Digitally signed on ${employeeSignature.signedAt.toUTCString()}`, {
+            size: 8,
+            color: grey,
+          });
         }
       }
-      y = lineY - 18 - 17 * 4;
-    } else {
-      // CEO signature block — kept together on one page.
-      ensureSpace(110);
-      if (ceoSignature) {
-        drawSimple(ceoSignature.signatureText, { font: fonts.signature, size: 22, color: navy });
-      } else {
-        y -= 10;
-        drawSimple('[Awaiting CEO signature]', { font: fonts.italic, size: 10, color: grey });
-      }
-      page.drawLine({
-        start: { x: margin, y },
-        end: { x: margin + 200, y },
-        thickness: 0.75,
-        color: black,
-      });
-      y -= 4;
-      if (ceoSignature) drawSimple(signerName(ceoSignature), { font: fonts.bold });
-      drawSimple('Chief Executive Officer');
-      drawSimple(COMPANY_NAME);
-      if (ceoSignature) {
-        drawSimple(`Digitally signed on ${ceoSignature.signedAt.toUTCString()}`, {
-          size: 8,
-          color: grey,
-        });
-      }
+      return pdfDoc;
+    };
 
-      // Employee acknowledgement, once they've signed.
-      if (employeeSignature) {
-        y -= 20;
-        ensureSpace(90);
-        drawSimple('Acknowledged and received by', { font: fonts.bold, size: 10 });
-        drawSimple(employeeSignature.signatureText, {
-          font: fonts.signature,
-          size: 18,
-          color: navy,
-        });
-        drawSimple(signerName(employeeSignature), { size: 10 });
-        drawSimple(`Digitally signed on ${employeeSignature.signedAt.toUTCString()}`, {
-          size: 8,
-          color: grey,
-        });
+    // A letter should fit on one page. If it spills over (e.g. HR rewrote it a little longer),
+    // shrink the body text and spacing in small steps, down to about 9.5pt, until it fits.
+    // Contracts are multi-page by design and keep the normal size.
+    let pdfDoc = await build(1);
+    if (letter.type !== LetterTemplateType.CONTRACT && pdfDoc.getPageCount() > 1) {
+      for (const s of [0.96, 0.92, 0.88, 0.85, 0.82]) {
+        const smaller = await build(s);
+        if (smaller.getPageCount() === 1) {
+          pdfDoc = smaller;
+          break;
+        }
       }
     }
 
