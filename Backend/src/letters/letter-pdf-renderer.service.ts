@@ -254,12 +254,13 @@ export function editableLetterBody(
   return fillLetterPlaceholders(template.bodyHtml ?? '', values);
 }
 
-type TextRun = { text: string; bold: boolean; italic: boolean };
+type TextRun = { text: string; bold: boolean; italic: boolean; underline: boolean };
+type TextAlign = 'left' | 'center' | 'right' | 'justify';
 type TextBlock = {
   kind: 'text';
   /** p = paragraph, h1 = centred title, h2 = section heading with a rule, li = bullet item */
   style: 'p' | 'h1' | 'h2' | 'li';
-  align: 'left' | 'center' | 'right';
+  align: TextAlign;
   runs: TextRun[];
 };
 type TableCell = { header: boolean; runs: TextRun[] };
@@ -270,6 +271,7 @@ function parseInlineRuns(html: string): TextRun[] {
   const runs: TextRun[] = [];
   let bold = 0;
   let italic = 0;
+  let underline = 0;
   for (const part of html.split(/(<[^>]+>)/)) {
     if (!part) continue;
     if (part.startsWith('<')) {
@@ -279,11 +281,14 @@ function parseInlineRuns(html: string): TextRun[] {
       const name = tag[2].toLowerCase();
       if (name === 'strong' || name === 'b') bold = Math.max(0, bold + delta);
       else if (name === 'em' || name === 'i') italic = Math.max(0, italic + delta);
-      else if (name === 'br') runs.push({ text: '\n', bold: false, italic: false });
+      else if (name === 'u' || name === 'ins') underline = Math.max(0, underline + delta);
+      else if (name === 'br') {
+        runs.push({ text: '\n', bold: false, italic: false, underline: false });
+      }
       continue;
     }
     const text = decodeEntities(part.replace(/\s+/g, ' '));
-    if (text) runs.push({ text, bold: bold > 0, italic: italic > 0 });
+    if (text) runs.push({ text, bold: bold > 0, italic: italic > 0, underline: underline > 0 });
   }
   return runs;
 }
@@ -317,7 +322,12 @@ function parseBodyBlocks(html: string): BodyBlock[] {
     const tag = rawTag.toLowerCase();
     if (tag === 'ul' || tag === 'ol') {
       for (const item of inner.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)) {
-        blocks.push({ kind: 'text', style: 'li', align: 'left', runs: parseInlineRuns(item[1]) });
+        blocks.push({
+          kind: 'text',
+          style: 'li',
+          align: 'left',
+          runs: parseInlineRuns(item[1]),
+        });
       }
     } else if (tag === 'table') {
       const rows = [...inner.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((row) =>
@@ -328,11 +338,14 @@ function parseBodyBlocks(html: string): BodyBlock[] {
       );
       if (rows.some((row) => row.length)) blocks.push({ kind: 'table', rows });
     } else {
-      const align = /text-align\s*:\s*(center|right)/i.exec(attrs)?.[1].toLowerCase();
+      // The alignment chosen in the editor (style="text-align: …"); a title is centred by default.
+      const align = /text-align\s*:\s*(left|center|right|justify)/i
+        .exec(attrs)?.[1]
+        .toLowerCase() as TextAlign | undefined;
       blocks.push({
         kind: 'text',
         style: tag === 'h1' ? 'h1' : tag === 'p' ? 'p' : 'h2',
-        align: tag === 'h1' ? 'center' : ((align as TextBlock['align']) ?? 'left'),
+        align: align ?? (tag === 'h1' ? 'center' : 'left'),
         runs: parseInlineRuns(inner),
       });
     }
@@ -545,7 +558,9 @@ export class LetterPdfRendererService {
       };
 
       // Body
-      type Word = { text: string; font: PDFFont; spaceBefore: boolean };
+      type Word = { text: string; font: PDFFont; spaceBefore: boolean; underline: boolean };
+      /** A wrapped line; `hardBreak` = it ends at a <br>, so a justified paragraph doesn't stretch it. */
+      type Line = Word[] & { hardBreak?: boolean };
       const lineWidthOf = (line: Word[], size: number) =>
         line.reduce(
           (w, wd) =>
@@ -560,11 +575,12 @@ export class LetterPdfRendererService {
         maxWidth: number,
         size: number,
         pick: (run: TextRun) => PDFFont,
-      ): Word[][] => {
-        const lines: Word[][] = [[]];
+      ): Line[] => {
+        const lines: Line[] = [[]];
         let pendingSpace = false;
         for (const run of runs) {
           if (run.text === '\n') {
+            lines[lines.length - 1].hardBreak = true;
             lines.push([]);
             pendingSpace = false;
             continue;
@@ -578,7 +594,12 @@ export class LetterPdfRendererService {
             }
             const text = safeText(font, piece);
             const line = lines[lines.length - 1];
-            const word = { text, font, spaceBefore: pendingSpace && line.length > 0 };
+            const word = {
+              text,
+              font,
+              spaceBefore: pendingSpace && line.length > 0,
+              underline: run.underline,
+            };
             const wordWidth =
               font.widthOfTextAtSize(text, size) +
               (word.spaceBefore ? font.widthOfTextAtSize(' ', size) : 0);
@@ -592,23 +613,68 @@ export class LetterPdfRendererService {
         }
         return lines;
       };
-      /** Draws one wrapped line with its top at `top`. */
-      const drawWords = (line: Word[], x: number, top: number, size: number) => {
-        // Draw each same-font stretch as one string — pdf-lib's measured widths include kerning
-        // but drawn text doesn't, so positioning word by word makes words run together.
+      /**
+       * Draws one wrapped line with its top at `top`. `extraGap` widens every space (justify);
+       * underlined words get a line under them, running under the spaces between them too.
+       */
+      const drawWords = (line: Word[], x: number, top: number, size: number, extraGap = 0) => {
+        const baseline = top - size;
+        const underlineAt = (from: number, to: number) =>
+          page.drawLine({
+            start: { x: from, y: baseline - size * 0.12 },
+            end: { x: to, y: baseline - size * 0.12 },
+            thickness: Math.max(0.5, size * 0.055),
+            color: black,
+          });
+        // Draw each same-font, same-underline stretch as one string — pdf-lib's measured widths
+        // include kerning but drawn text doesn't, so positioning word by word makes words run
+        // together. Justified lines are the exception: each space is widened, so words are drawn
+        // one by one.
         let i = 0;
         while (i < line.length) {
-          const font = line[i].font;
-          if (line[i].spaceBefore) x += font.widthOfTextAtSize(' ', size);
+          const { font, underline } = line[i];
+          if (line[i].spaceBefore) {
+            const gap = font.widthOfTextAtSize(' ', size) + extraGap;
+            // Underline the space too when it sits between two underlined words.
+            if (underline && i > 0 && line[i - 1].underline) underlineAt(x, x + gap);
+            x += gap;
+          }
           let text = line[i].text;
           i += 1;
-          while (i < line.length && line[i].font === font) {
+          while (
+            !extraGap &&
+            i < line.length &&
+            line[i].font === font &&
+            line[i].underline === underline
+          ) {
             text += (line[i].spaceBefore ? ' ' : '') + line[i].text;
             i += 1;
           }
-          page.drawText(text, { x, y: top - size, size, font, color: black });
-          x += font.widthOfTextAtSize(text, size);
+          const width = font.widthOfTextAtSize(text, size);
+          page.drawText(text, { x, y: baseline, size, font, color: black });
+          if (underline) underlineAt(x, x + width);
+          x += width;
         }
+      };
+
+      /** Left edge and extra space per gap for a line, for the block's chosen alignment. */
+      const placeLine = (
+        line: Line,
+        isLast: boolean,
+        align: TextAlign,
+        left: number,
+        width: number,
+        size: number,
+      ) => {
+        const used = lineWidthOf(line, size);
+        if (align === 'right') return { x: left + width - used, extraGap: 0 };
+        if (align === 'center') return { x: left + (width - used) / 2, extraGap: 0 };
+        const gaps = line.filter((w) => w.spaceBefore).length;
+        // Justify: spread every line but the paragraph's last, and lines ending at a line break.
+        if (align === 'justify' && !isLast && !line.hardBreak && gaps > 0) {
+          return { x: left, extraGap: (width - used) / gaps };
+        }
+        return { x: left, extraGap: 0 };
       };
 
       const headingFont = () => fonts.headBold;
@@ -660,11 +726,20 @@ export class LetterPdfRendererService {
 
         if (block.style === 'h1') {
           const hSize = 17 * s;
-          for (const line of wrapRuns(block.runs, contentWidth, hSize, headingFont)) {
+          const hLines = wrapRuns(block.runs, contentWidth, hSize, headingFont);
+          hLines.forEach((line, n) => {
             ensureSpace(26 * s);
-            drawWords(line, margin + (contentWidth - lineWidthOf(line, hSize)) / 2, y, hSize);
+            const at = placeLine(
+              line,
+              n === hLines.length - 1,
+              block.align,
+              margin,
+              contentWidth,
+              hSize,
+            );
+            drawWords(line, at.x, y, hSize, at.extraGap);
             y -= 26 * s;
-          }
+          });
           y -= 4 * s;
           continue;
         }
@@ -674,10 +749,19 @@ export class LetterPdfRendererService {
           const hSize = 10.5 * s;
           ensureSpace(60 * s);
           y -= 4 * s;
-          for (const line of wrapRuns(block.runs, contentWidth, hSize, headingFont)) {
-            drawWords(line, margin, y, hSize);
+          const hLines = wrapRuns(block.runs, contentWidth, hSize, headingFont);
+          hLines.forEach((line, n) => {
+            const at = placeLine(
+              line,
+              n === hLines.length - 1,
+              block.align,
+              margin,
+              contentWidth,
+              hSize,
+            );
+            drawWords(line, at.x, y, hSize, at.extraGap);
             y -= 15 * s;
-          }
+          });
           y -= 2;
           page.drawLine({
             start: { x: margin, y },
@@ -700,14 +784,15 @@ export class LetterPdfRendererService {
           if (block.style === 'li' && n === 0) {
             page.drawText('•', { x: margin + 10, y: y - size, size, font: fonts.regular });
           }
-          const width = lineWidthOf(line, size);
-          const x =
-            block.align === 'right'
-              ? pageWidth - margin - width
-              : block.align === 'center'
-                ? margin + (contentWidth - width) / 2
-                : margin + indent;
-          drawWords(line, x, y, size);
+          const at = placeLine(
+            line,
+            n === lines.length - 1,
+            block.align,
+            margin + indent,
+            contentWidth - indent,
+            size,
+          );
+          drawWords(line, at.x, y, size, at.extraGap);
           y -= lineHeight;
         });
         y -= (block.style === 'li' ? 3 : 8) * s; // paragraph spacing
