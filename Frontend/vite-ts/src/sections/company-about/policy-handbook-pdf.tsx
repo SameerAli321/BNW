@@ -29,12 +29,11 @@ const styles = StyleSheet.create({
   coverTitle: { fontSize: 30, fontFamily: 'Helvetica-Bold', lineHeight: 1.2, marginTop: 12 },
   coverMeta: { fontSize: 10, color: MUTED, marginTop: 16 },
   coverRule: { height: 4, width: 64, backgroundColor: PRIMARY, marginTop: 24 },
-  ackBox: {
-    marginTop: 32,
-    padding: 12,
-    borderLeft: `3 solid ${PRIMARY}`,
-    backgroundColor: '#F1F5FB',
-  },
+  signRow: { flexDirection: 'row', marginTop: 28 },
+  signCol: { flex: 1, marginRight: 20 },
+  signValue: { minHeight: 22, paddingBottom: 4, borderBottom: `1 solid ${TEXT}`, fontSize: 11 },
+  signature: { fontFamily: 'Times-Italic', fontSize: 16 },
+  signLabel: { fontSize: 8, color: MUTED, marginTop: 4 },
   h1: { fontSize: 18, fontFamily: 'Helvetica-Bold', marginBottom: 12 },
   partTitle: {
     fontSize: 9,
@@ -144,10 +143,21 @@ function Blocks({ blocks }: { blocks: PolicyBlock[] }) {
   );
 }
 
-function Section({ section, partTitle }: { section: PolicySection; partTitle?: string }) {
+function Section({
+  section,
+  partTitle,
+  breakBefore,
+}: {
+  section: PolicySection;
+  partTitle?: string;
+  /** Only the first topic starts a new page (after the contents); the rest follow straight on. */
+  breakBefore?: boolean;
+}) {
   return (
-    <View break>
-      <Text style={styles.sectionKicker}>{partTitle?.toUpperCase()}</Text>
+    <View break={breakBefore} style={breakBefore ? undefined : { marginTop: 20 }}>
+      <Text style={styles.sectionKicker} minPresenceAhead={80}>
+        {partTitle?.toUpperCase()}
+      </Text>
       <Text style={styles.sectionTitle}>
         {section.number}. {section.title}
       </Text>
@@ -165,11 +175,47 @@ function Section({ section, partTitle }: { section: PolicySection; partTitle?: s
   );
 }
 
+/**
+ * The closing acknowledgement, after the last topic. Signed online → the typed signature and date
+ * are printed; not yet signed → blank lines to sign by hand.
+ */
+function Acknowledgement({ signedBy, signedAt }: { signedBy?: string | null; signedAt?: string | null }) {
+  const signed = !!signedAt;
+  return (
+    <View style={{ marginTop: 28 }} wrap={false}>
+      <Text style={styles.sectionTitle}>Acknowledgement & Signature</Text>
+      <Text style={styles.p}>
+        I confirm that I have read and understood the {POLICY_HANDBOOK_TITLE} and agree to follow
+        the policies in it. I will ask HR if anything is unclear.
+      </Text>
+      <View style={styles.signRow}>
+        <View style={styles.signCol}>
+          <Text style={styles.signValue}>{signed ? (signedBy ?? '') : ' '}</Text>
+          <Text style={styles.signLabel}>Employee name</Text>
+        </View>
+        <View style={styles.signCol}>
+          <Text style={[styles.signValue, styles.signature]}>{signed ? (signedBy ?? '') : ' '}</Text>
+          <Text style={styles.signLabel}>Signature</Text>
+        </View>
+        <View style={[styles.signCol, { flex: 0.6 }]}>
+          <Text style={styles.signValue}>{signed ? fDate(signedAt) : ' '}</Text>
+          <Text style={styles.signLabel}>Date</Text>
+        </View>
+      </View>
+      {signed && (
+        <Text style={[styles.signLabel, { marginTop: 10 }]}>
+          Signed electronically in the BNW portal.
+        </Text>
+      )}
+    </View>
+  );
+}
+
 // ----------------------------------------------------------------------
 
 export type PolicyHandbookPdfProps = {
   version?: string;
-  /** The reader's own acknowledgement, printed on the cover when they've signed. */
+  /** The reader's own acknowledgement, printed in the signature block at the end when they've signed. */
   signedBy?: string | null;
   signedAt?: string | null;
 };
@@ -188,14 +234,6 @@ export function PolicyHandbookPdfDocument({ version, signedBy, signedAt }: Polic
           <Text style={styles.coverMeta}>
             {version ? `Version ${version} · ` : ''}Downloaded {fDate(new Date())}
           </Text>
-          {signedAt && (
-            <View style={styles.ackBox}>
-              <Text style={styles.bold}>Acknowledged</Text>
-              <Text>
-                Signed{signedBy ? ` by ${signedBy}` : ''} on {fDate(signedAt)}.
-              </Text>
-            </View>
-          )}
         </View>
       </Page>
 
@@ -218,13 +256,20 @@ export function PolicyHandbookPdfDocument({ version, signedBy, signedAt }: Polic
           </View>
         ))}
 
-        {/* Every topic, each starting on a new page, in the same order as the handbook page. */}
-        {POLICY_GROUPS.flatMap((group) =>
-          group.sectionIds.map((id) => {
-            const section = sectionById.get(id);
-            return section ? <Section key={id} section={section} partTitle={group.title} /> : null;
-          })
-        )}
+        {/* Every topic, one straight after the other, in the same order as the handbook page. */}
+        {POLICY_GROUPS.flatMap((group) => group.sectionIds)
+          .map((id) => sectionById.get(id))
+          .filter((section): section is PolicySection => !!section)
+          .map((section, index) => (
+            <Section
+              key={section.id}
+              section={section}
+              partTitle={POLICY_GROUPS.find((g) => g.sectionIds.includes(section.id))?.title}
+              breakBefore={index === 0}
+            />
+          ))}
+
+        <Acknowledgement signedBy={signedBy} signedAt={signedAt} />
 
         <View style={styles.footer} fixed>
           <Text>{POLICY_HANDBOOK_TITLE}</Text>
