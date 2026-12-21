@@ -5,9 +5,13 @@ import LinkExtension from '@tiptap/extension-link';
 import Underline from '@tiptap/extension-underline';
 import { mergeClasses } from 'minimal-shared/utils';
 import ImageExtension from '@tiptap/extension-image';
+import TableExtension from '@tiptap/extension-table';
 import StarterKitExtension from '@tiptap/starter-kit';
+import TableRowExtension from '@tiptap/extension-table-row';
 import TextAlignExtension from '@tiptap/extension-text-align';
+import TableCellExtension from '@tiptap/extension-table-cell';
 import PlaceholderExtension from '@tiptap/extension-placeholder';
+import TableHeaderExtension from '@tiptap/extension-table-header';
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import CodeBlockLowlightExtension from '@tiptap/extension-code-block-lowlight';
 import { useEditor, EditorContent, ReactNodeViewRenderer } from '@tiptap/react';
@@ -70,6 +74,12 @@ export function Editor({
       }),
       ImageExtension.configure({ HTMLAttributes: { class: editorClasses.content.image } }),
       TextAlignExtension.configure({ types: ['heading', 'paragraph'] }),
+      // Keeps tables (e.g. a contract's "Employee details") as tables; without these, saving
+      // flattens every cell into one paragraph.
+      TableExtension.configure({ resizable: false }),
+      TableRowExtension,
+      TableHeaderExtension,
+      TableCellExtension,
       LinkExtension.configure({
         autolink: true,
         openOnClick: false,

@@ -115,6 +115,23 @@ export const EditorRoot = styled('div', {
       [`& .${editorClasses.content.orderedList}`]: { paddingLeft: 16 },
       [`& .${editorClasses.content.listItem}`]: { lineHeight: 2, '& > p': { margin: 0 } },
       /**
+       * Table (e.g. a contract's "Employee details" grid)
+       */
+      '& table': {
+        width: '100%',
+        tableLayout: 'fixed',
+        borderCollapse: 'collapse',
+        margin: theme.spacing(1, 0, 2),
+        '& th, & td': {
+          verticalAlign: 'top',
+          padding: theme.spacing(0.75, 1),
+          border: `1px solid ${theme.vars.palette.divider}`,
+          '& > p': { margin: 0 },
+        },
+        '& th': { textAlign: 'left', fontWeight: 600, backgroundColor: theme.vars.palette.action.hover },
+        '& .selectedCell': { backgroundColor: theme.vars.palette.action.selected },
+      },
+      /**
        * Blockquote
        */
       [`& .${editorClasses.content.blockquote}`]: {
