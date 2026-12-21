@@ -48,6 +48,32 @@ const ACCOUNTANT_ONLY_FIELDS: (keyof UpdatePayrollEntryDto)[] = ['tax'];
 
 const isAccountant = (caller: JwtUserPayload) => caller.role === RoleName.PAYROLL;
 
+// ---- Bank upload file ---------------------------------------------------
+/** The company's salary account, debited for every transfer in the bank file. */
+const COMPANY_ACCOUNT_NO = '263416796';
+const SENDER_NAME = 'BNW Consultants (SMC-Private) Limited';
+/** Header row exactly as in the bank's bulk-transfer template. */
+const BANK_FILE_COLUMNS = [
+  'Company Account No (Conventional)',
+  'Customer Unique ID',
+  'Remittance Type',
+  'Sender Name',
+  'Local Amount',
+  'Beneficiary Name',
+  'Beneficiary Account No',
+  'Beneficiary Bank Code',
+  'Beneficiary Bank Name',
+  'BeneficiaryEmailId',
+  'BeneficiaryPhoneNo',
+  'Remarks',
+  'UBP Consumer No',
+  'UBP Company Code',
+  'UBP Bill Nick',
+];
+/** Quotes a CSV cell only when it needs it (comma, quote or line break). */
+const csvCell = (value: string) =>
+  /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+
 export interface PayrollRowDto {
   employeeId: number;
   employeeName: string;
@@ -281,6 +307,59 @@ export class PayrollService {
       bytes: Buffer.from(await workbook.xlsx.writeBuffer()),
       filename: `Salaries-${month}.xlsx`,
     };
+  }
+
+  /**
+   * The month's bank upload file (.csv), in the column layout the bank's bulk-transfer template
+   * uses: one row per employee with their staff ID, net salary and full bank account details.
+   * Remittance Type and Beneficiary Bank Code are left blank for HR to fill in before uploading
+   * (the system stores bank names, not bank codes); the UBP (bill payment) columns aren't used.
+   */
+  async exportBankFile(
+    month: string,
+    caller: JwtUserPayload,
+  ): Promise<{ bytes: Buffer; filename: string }> {
+    this.assertCanView(caller);
+    const employees = await this.sheetEmployees(month);
+    const rows = await this.buildRows(employees, month);
+    const profiles = employees.length
+      ? await this.profilesRepo.find({ where: { userId: In(employees.map((e) => e.id)) } })
+      : [];
+    const profileOf = new Map(profiles.map((p) => [p.userId, p]));
+    const employeeOf = new Map(employees.map((e) => [e.id, e]));
+    const remarks = `Salary ${formatSalaryMonth(month)}`;
+
+    const lines = [BANK_FILE_COLUMNS];
+    for (const row of rows) {
+      const profile = profileOf.get(row.employeeId);
+      lines.push([
+        COMPANY_ACCOUNT_NO,
+        row.staffId ?? '',
+        '', // Remittance Type — HR fills in FT / IBFT
+        SENDER_NAME,
+        row.calc.netSalary.toFixed(2),
+        row.employeeName,
+        profile?.bankAccountNumber?.replace(/\s+/g, '') ?? '',
+        '', // Beneficiary Bank Code — not stored in the system
+        profile?.bankName ?? '',
+        employeeOf.get(row.employeeId)?.email ?? '',
+        profile?.phone ?? '',
+        remarks,
+        '',
+        '',
+        '',
+      ]);
+    }
+    const csv = lines.map((cells) => cells.map(csvCell).join(',')).join('\r\n') + '\r\n';
+
+    this.auditLog.log({
+      actorId: caller.sub,
+      action: 'PAYROLL_BANK_FILE_EXPORTED',
+      entity: 'payroll_entry',
+      entityId: null,
+      after: { month, rows: rows.length },
+    });
+    return { bytes: Buffer.from(csv, 'utf8'), filename: `Bank-Transfer-${month}.csv` };
   }
 
   private async row(employeeId: number, month: string): Promise<PayrollRowDto> {

@@ -34,6 +34,7 @@ import {
   updatePayrollEntry,
   useGetPayrollSheet,
   exportPayrollSheet,
+  exportPayrollBankFile,
   setPayrollWorkingDays,
   generateSlipFromPayroll,
   SECURITY_DEDUCTION_OPTIONS,
@@ -104,6 +105,17 @@ export function PayrollSheetPanel() {
       toast.error(error instanceof Error ? error.message : 'Could not export the Excel file');
     } finally {
       setExporting(false);
+    }
+  };
+  const [exportingBank, setExportingBank] = useState(false);
+  const onExportBankFile = async () => {
+    setExportingBank(true);
+    try {
+      await exportPayrollBankFile(month);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not export the bank file');
+    } finally {
+      setExportingBank(false);
     }
   };
   const [viewing, setViewing] = useState<SalarySlipDto | number | null>(null);
@@ -253,6 +265,15 @@ export function PayrollSheetPanel() {
           sx={{ ml: { md: 'auto' } }}
         >
           Export Excel
+        </Button>
+        <Button
+          variant="outlined"
+          loading={exportingBank}
+          disabled={!sheet || !sheet.rows.length}
+          startIcon={<Iconify icon="solar:transfer-horizontal-bold-duotone" />}
+          onClick={onExportBankFile}
+        >
+          Bank file
         </Button>
         <Button
           variant="outlined"

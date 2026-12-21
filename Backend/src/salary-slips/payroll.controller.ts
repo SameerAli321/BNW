@@ -87,6 +87,18 @@ export class PayrollController {
     res.send(bytes);
   }
 
+  // The bank's bulk-transfer upload file (.csv) for the month.
+  @Roles(RoleName.HR, RoleName.ADMIN, RoleName.PAYROLL)
+  @Get('bank-file')
+  async bankFile(
+    @Query() query: PayrollQueryDto,
+    @CurrentUser() caller: JwtUserPayload,
+    @Res() res: Response,
+  ) {
+    const { bytes, filename } = await this.service.exportBankFile(query.month, caller);
+    sendFile(res, { bytes, filename, contentType: 'text/csv; charset=utf-8' });
+  }
+
   // Declared before ':employeeId' so 'working-days' isn't parsed as an id.
   @Roles(RoleName.HR, RoleName.ADMIN)
   @Put('working-days')

@@ -540,6 +540,10 @@ async function downloadXlsx(url: string, params: Record<string, unknown>, filena
   downloadBlob(new Blob([res.data]), filename);
 }
 
+/** The bank's bulk-transfer upload file (.csv): every employee's net salary and bank details. */
+export const exportPayrollBankFile = (month: string) =>
+  downloadXlsx(endpoints.payroll.bankFile, { month }, `Bank-Transfer-${month}.csv`);
+
 /** Tax ledger: every employee's tax for one month. */
 export const exportTaxLedgerMonthly = (month: string) =>
   downloadXlsx(endpoints.payroll.taxLedger.monthly, { month }, `Tax-Ledger-${month}.xlsx`);

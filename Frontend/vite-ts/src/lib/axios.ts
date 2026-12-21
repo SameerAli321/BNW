@@ -190,6 +190,7 @@ export const endpoints = {
     sheet: '/payroll',
     workingDays: '/payroll/working-days',
     export: '/payroll/export',
+    bankFile: '/payroll/bank-file',
     taxLedger: {
       monthly: '/payroll/tax-ledger/monthly',
       annual: '/payroll/tax-ledger/annual',
