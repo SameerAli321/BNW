@@ -41,10 +41,6 @@ export const CONTRACT_LETTER_BODY =
   detailRow('Joining Date', '{{employee.joinDate}}') +
   detailRow('Gross Salary', '{{employee.salary}}') +
   detailRow('Probation Period', '{{probationPeriod}}') +
-  detailRow('Probation End Date', '{{probationEndDate}}') +
-  detailRow('Registered Office', '{{registeredOffice}}') +
-  detailRow('Head Office', '{{headOffice}}') +
-  detailRow('Legal Advisors', '{{legalAdvisors}}') +
   '</table>' +
   '<h2>1. APPOINTMENT</h2>' +
   '<p>The Company hereby appoints <strong>{{employee.fullName}}</strong> as ' +
@@ -103,9 +99,6 @@ export const CONTRACT_LETTER_FIELDS: LetterFieldSchemaEntry[] = [
     defaultValue: '6 months',
   },
   { key: 'probationEndDate', label: 'Probation end date (e.g. 5 August 2026)', autoFilled: false },
-  { key: 'registeredOffice', label: 'Registered office', autoFilled: false },
-  { key: 'headOffice', label: 'Head office', autoFilled: false },
-  { key: 'legalAdvisors', label: 'Legal advisors', autoFilled: false },
   {
     key: 'jobDuties',
     label: 'Job description — one task per line',
