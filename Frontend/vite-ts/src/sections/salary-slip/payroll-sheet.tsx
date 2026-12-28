@@ -9,6 +9,7 @@ import type {
 import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
+import Menu from '@mui/material/Menu';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
@@ -34,6 +35,7 @@ import {
   updatePayrollEntry,
   useGetPayrollSheet,
   exportPayrollSheet,
+  exportBankSalaryFile,
   exportPayrollBankFile,
   setPayrollWorkingDays,
   generateSlipFromPayroll,
@@ -47,6 +49,7 @@ import { Scrollbar } from 'src/components/scrollbar';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 
 import { TaxLedgerDialog } from './tax-ledger-dialog';
+import { DeductionLedgerDialog } from './deduction-ledger-dialog';
 import { SalarySlipPreviewDialog } from './salary-slip-components';
 
 // ----------------------------------------------------------------------
@@ -96,6 +99,7 @@ export function PayrollSheetPanel() {
   const [applyingDays, setApplyingDays] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [taxLedgerOpen, setTaxLedgerOpen] = useState(false);
+  const [deductionLedgerOpen, setDeductionLedgerOpen] = useState(false);
 
   const onExport = async () => {
     setExporting(true);
@@ -108,10 +112,13 @@ export function PayrollSheetPanel() {
     }
   };
   const [exportingBank, setExportingBank] = useState(false);
-  const onExportBankFile = async () => {
+  const [bankMenu, setBankMenu] = useState<HTMLElement | null>(null);
+  const onExportBankFile = async (kind: 'SALARY' | 'UPLOAD') => {
+    setBankMenu(null);
     setExportingBank(true);
     try {
-      await exportPayrollBankFile(month);
+      if (kind === 'SALARY') await exportBankSalaryFile(month);
+      else await exportPayrollBankFile(month);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not export the bank file');
     } finally {
@@ -271,16 +278,29 @@ export function PayrollSheetPanel() {
           loading={exportingBank}
           disabled={!sheet || !sheet.rows.length}
           startIcon={<Iconify icon="solar:transfer-horizontal-bold-duotone" />}
-          onClick={onExportBankFile}
+          endIcon={<Iconify icon="eva:arrow-ios-downward-fill" />}
+          onClick={(event) => setBankMenu(event.currentTarget)}
         >
           Bank file
         </Button>
+        <Menu anchorEl={bankMenu} open={!!bankMenu} onClose={() => setBankMenu(null)}>
+          <MenuItem onClick={() => onExportBankFile('SALARY')}>Name &amp; salary (Excel)</MenuItem>
+          <MenuItem onClick={() => onExportBankFile('UPLOAD')}>Bank upload template (CSV)</MenuItem>
+        </Menu>
         <Button
           variant="outlined"
           startIcon={<Iconify icon="solar:file-text-bold" />}
           onClick={() => setTaxLedgerOpen(true)}
         >
           Tax ledger
+        </Button>
+        <Button
+          variant="outlined"
+          disabled={!sheet}
+          startIcon={<Iconify icon="solar:file-text-bold" />}
+          onClick={() => setDeductionLedgerOpen(true)}
+        >
+          Security ledger
         </Button>
       </Box>
 
@@ -425,6 +445,13 @@ export function PayrollSheetPanel() {
           month={month}
           employees={sheet?.rows ?? []}
           onClose={() => setTaxLedgerOpen(false)}
+        />
+      )}
+      {deductionLedgerOpen && (
+        <DeductionLedgerDialog
+          month={month}
+          employees={sheet?.rows ?? []}
+          onClose={() => setDeductionLedgerOpen(false)}
         />
       )}
     </>

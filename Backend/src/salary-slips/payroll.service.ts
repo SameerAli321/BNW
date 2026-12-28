@@ -282,8 +282,183 @@ export class PayrollService {
     };
   }
 
-  /** The month's payroll as an .xlsx: Employee name and Net salary, with a total row. */
+  /**
+   * The month's salary sheet as Excel, in the "Payments through Banking Channel" layout HR keeps:
+   * a two-line title (month, then the caption), a grouped header (Deductions / Additions over their
+   * sub-columns), one row per employee with every figure from the payroll sheet, and a totals row.
+   */
   async exportSheet(
+    month: string,
+    caller: JwtUserPayload,
+  ): Promise<{ bytes: Buffer; filename: string }> {
+    const sheet = await this.getSheet(month, caller);
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'BNW OMS';
+    const ws = workbook.addWorksheet(sheet.monthLabel, {
+      views: [{ state: 'frozen', ySplit: 4, xSplit: 2 }],
+    });
+
+    const solid = (argb: string): ExcelJS.Fill => ({
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb },
+    });
+    const TITLE_FILL = solid('FF4FD65A');
+    const HEADER_FILL = solid('FF8EE38F');
+    const SUBHEADER_FILL = solid('FFC6EFCE');
+    const NET_FILL = solid('FFC6EFCE');
+    const BALANCE_FILL = solid('FFFFFF00');
+    const TOTAL_FILL = solid('FFD9D9D9');
+    const thin: ExcelJS.Border = { style: 'thin', color: { argb: 'FF000000' } };
+    const border: Partial<ExcelJS.Borders> = { top: thin, left: thin, bottom: thin, right: thin };
+    const AMOUNT = '_-* #,##0_-;-* #,##0_-;_-* "-"??_-;_-@_-';
+
+    // A..N: Staff ID, Name, CNIC, Gross, Taxable, 4 deductions, 2 additions, Net, Paid, Balance.
+    const widths = [10, 30, 18, 14, 14, 14, 14, 10, 15, 20, 18, 12, 12, 12];
+    widths.forEach((width, i) => (ws.getColumn(i + 1).width = width));
+    const LAST_COL = 'N';
+
+    // Rows 1–2: title.
+    ws.mergeCells(`A1:${LAST_COL}1`);
+    ws.mergeCells(`A2:${LAST_COL}2`);
+    const [year, mon] = month.split('-').map(Number);
+    const monthCell = ws.getCell('A1');
+    monthCell.value = new Date(Date.UTC(year, mon - 1, 1));
+    monthCell.numFmt = 'mmm-yy';
+    ws.getCell('A2').value = 'Payments through Banking Channel';
+    for (const r of [1, 2]) {
+      const row = ws.getRow(r);
+      row.height = 24;
+      const cell = ws.getCell(`A${r}`);
+      cell.font = { bold: true, size: 16 };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      cell.fill = TITLE_FILL;
+    }
+
+    // Rows 3–4: grouped header. Single headers span both rows; groups split into sub-columns.
+    const header3 = [
+      'Staff ID',
+      'Employee Name',
+      'Id Card Number',
+      'Gross Salary',
+      'Taxable Salary',
+      'Deductions',
+      '',
+      '',
+      '',
+      'Additions',
+      '',
+      'Net Salary',
+      'Paid',
+      'Balance',
+    ];
+    const header4 = [
+      '',
+      '',
+      '',
+      '',
+      '',
+      'Unpaid holidays',
+      'Security Deduction',
+      'Tax',
+      'Loan Deduction',
+      'Non taxable addition',
+      'Taxable addition',
+      '',
+      '',
+      '',
+    ];
+    ws.getRow(3).values = header3;
+    ws.getRow(4).values = header4;
+    for (const col of ['A', 'B', 'C', 'D', 'E', 'L', 'M', 'N']) ws.mergeCells(`${col}3:${col}4`);
+    ws.mergeCells('F3:I3');
+    ws.mergeCells('J3:K3');
+    for (const r of [3, 4]) {
+      const row = ws.getRow(r);
+      row.height = r === 4 ? 30 : 20;
+      row.eachCell({ includeEmpty: true }, (cell, col) => {
+        cell.font = { bold: true };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.fill = r === 4 && col >= 6 && col <= 11 ? SUBHEADER_FILL : HEADER_FILL;
+        cell.border = border;
+      });
+    }
+
+    // One row per employee.
+    const first = 5;
+    for (const row of sheet.rows) {
+      const staffId =
+        row.staffId && /^\d+$/.test(row.staffId) ? Number(row.staffId) : (row.staffId ?? '');
+      const added = ws.addRow([
+        staffId,
+        row.employeeName,
+        row.nationalId ?? '',
+        row.inputs.grossSalary,
+        row.calc.taxableSalary,
+        row.calc.unpaidDeduction,
+        row.calc.securityDeduction,
+        row.inputs.tax,
+        row.loanDeduction,
+        row.inputs.nonTaxableAddition,
+        row.inputs.taxableAddition,
+        row.calc.netSalary,
+        row.inputs.paid,
+        // Balance = Net − Paid, as a live formula so editing Paid in Excel updates it.
+        null,
+      ]);
+      added.eachCell({ includeEmpty: true }, (cell, col) => {
+        cell.border = border;
+        if (col >= 4) cell.numFmt = AMOUNT;
+        if (col === 1) cell.alignment = { horizontal: 'center' };
+        if (col === 12) cell.fill = NET_FILL;
+        if (col === 14) {
+          cell.value = { formula: `L${added.number}-M${added.number}`, result: row.calc.balance };
+          cell.fill = BALANCE_FILL;
+        }
+      });
+    }
+    const last = first + sheet.rows.length - 1;
+
+    // Totals row: live SUM formulas (with cached results) over every amount column.
+    const t = sheet.totals;
+    const totalsByCol: Record<string, number> = {
+      D: t.grossSalary,
+      E: t.taxableSalary,
+      F: t.unpaidDeduction,
+      G: t.securityDeduction,
+      H: t.tax,
+      I: t.loanDeduction,
+      J: t.nonTaxableAddition,
+      K: t.taxableAddition,
+      L: t.netSalary,
+      M: t.paid,
+      N: t.balance,
+    };
+    const totalRow = ws.addRow([]);
+    for (const [col, result] of Object.entries(totalsByCol)) {
+      const cell = totalRow.getCell(col);
+      cell.value = sheet.rows.length ? { formula: `SUM(${col}${first}:${col}${last})`, result } : 0;
+    }
+    totalRow.height = 20;
+    for (let col = 1; col <= 14; col++) {
+      const cell = totalRow.getCell(col);
+      cell.fill = TOTAL_FILL;
+      cell.border = border;
+      cell.font = { bold: true };
+      if (col >= 4) cell.numFmt = AMOUNT;
+    }
+
+    return {
+      bytes: Buffer.from(await workbook.xlsx.writeBuffer()),
+      filename: `Salaries-${month}.xlsx`,
+    };
+  }
+
+  /**
+   * The month's bank file (.xlsx): each employee's name and the salary to transfer (net salary),
+   * with a total — the simple list sent to the bank.
+   */
+  async exportBankSalaryFile(
     month: string,
     caller: JwtUserPayload,
   ): Promise<{ bytes: Buffer; filename: string }> {
@@ -293,19 +468,32 @@ export class PayrollService {
     const ws = workbook.addWorksheet(sheet.monthLabel);
     ws.columns = [
       { header: 'Employee Name', key: 'name', width: 36 },
-      { header: 'Net Salary', key: 'net', width: 18, style: { numFmt: '#,##0.00' } },
+      { header: 'Salary', key: 'salary', width: 18, style: { numFmt: '#,##0' } },
     ];
-    ws.getRow(1).font = { bold: true };
-    for (const row of sheet.rows) ws.addRow({ name: row.employeeName, net: row.calc.netSalary });
-    const last = sheet.rows.length + 1;
+    const head = ws.getRow(1);
+    head.font = { bold: true };
+    head.eachCell((cell) => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF8EE38F' } };
+      cell.alignment = { horizontal: 'center' };
+    });
+    for (const row of sheet.rows) ws.addRow({ name: row.employeeName, salary: row.calc.netSalary });
     const total = ws.addRow({
       name: 'Total',
-      net: { formula: `SUM(B2:B${last})`, result: sheet.totals.netSalary },
+      salary: sheet.rows.length
+        ? { formula: `SUM(B2:B${sheet.rows.length + 1})`, result: sheet.totals.netSalary }
+        : 0,
     });
     total.font = { bold: true };
+    this.auditLog.log({
+      actorId: caller.sub,
+      action: 'PAYROLL_BANK_SALARY_FILE_EXPORTED',
+      entity: 'payroll_entry',
+      entityId: null,
+      after: { month, rows: sheet.rows.length },
+    });
     return {
       bytes: Buffer.from(await workbook.xlsx.writeBuffer()),
-      filename: `Salaries-${month}.xlsx`,
+      filename: `Bank-File-${month}.xlsx`,
     };
   }
 

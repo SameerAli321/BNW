@@ -514,7 +514,7 @@ export async function updatePayrollEntry(
   return res.data.data;
 }
 
-/** Downloads the month's Excel file: Employee name and Net salary, with a total. */
+/** Downloads the month's salary sheet (.xlsx) in the "Payments through Banking Channel" layout. */
 export async function exportPayrollSheet(month: string): Promise<void> {
   const res = await axiosInstance.get(endpoints.payroll.export, {
     params: { month },
@@ -539,6 +539,36 @@ async function downloadXlsx(url: string, params: Record<string, unknown>, filena
   const res = await axiosInstance.get(url, { params, responseType: 'blob' });
   downloadBlob(new Blob([res.data]), filename);
 }
+
+/** Bank file (.xlsx): each employee's name and salary (net salary) for the month, with a total. */
+export const exportBankSalaryFile = (month: string) =>
+  downloadXlsx(endpoints.payroll.bankSalaryFile, { month }, `Bank-File-${month}.xlsx`);
+
+/** The longest range one security deduction ledger covers (matches the server). */
+export const MAX_LEDGER_MONTHS = 24;
+
+/** '2026-12' shifted by -5 → '2026-07'. */
+export const shiftMonth = (month: string, by: number) => {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(y, m - 1 + by, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+/** Security deduction ledger over a range of months, for every employee or one. */
+export const exportDeductionLedger = (
+  from: string,
+  to: string,
+  employee?: { id: number; name: string }
+) => {
+  const who = employee
+    ? `${employee.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || employee.id}-`
+    : '';
+  return downloadXlsx(
+    endpoints.payroll.deductionLedger,
+    { from, to, ...(employee ? { employeeId: employee.id } : {}) },
+    `Security-Deduction-Ledger-${who}${from}-to-${to}.xlsx`
+  );
+};
 
 /** The bank's bulk-transfer upload file (.csv): every employee's net salary and bank details. */
 export const exportPayrollBankFile = (month: string) =>

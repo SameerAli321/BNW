@@ -5,6 +5,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { RoleName } from '../common/enums/role.enum';
 import {
   GenerateFromPayrollDto,
+  PayrollLedgerQueryDto,
   PayrollQueryDto,
   PayrollWorkingDaysDto,
   TaxYearQueryDto,
@@ -12,6 +13,7 @@ import {
 } from './dto/salary-slip.dto';
 import { PayrollService } from './payroll.service';
 import { LedgerFile, TaxLedgerService } from './tax-ledger.service';
+import { PayrollLedgersService } from './payroll-ledgers.service';
 
 const sendFile = (res: Response, { bytes, filename, contentType }: LedgerFile) => {
   res.set({
@@ -28,6 +30,7 @@ export class PayrollController {
   constructor(
     private readonly service: PayrollService,
     private readonly taxLedger: TaxLedgerService,
+    private readonly ledgers: PayrollLedgersService,
   ) {}
 
   // Tax ledger: every employee for one month.
@@ -64,6 +67,17 @@ export class PayrollController {
     sendFile(res, await this.taxLedger.employee(employeeId, query.taxYear, caller));
   }
 
+  // Security deduction ledger: security deducted per employee per month over a range.
+  @Roles(RoleName.HR, RoleName.ADMIN, RoleName.PAYROLL)
+  @Get('deduction-ledger')
+  async deductionLedger(
+    @Query() query: PayrollLedgerQueryDto,
+    @CurrentUser() caller: JwtUserPayload,
+    @Res() res: Response,
+  ) {
+    sendFile(res, await this.ledgers.deductions(query.from, query.to, query.employeeId, caller));
+  }
+
   @Roles(RoleName.HR, RoleName.ADMIN, RoleName.PAYROLL)
   @Get()
   async sheet(@Query() query: PayrollQueryDto, @CurrentUser() caller: JwtUserPayload) {
@@ -85,6 +99,22 @@ export class PayrollController {
       'Content-Length': String(bytes.length),
     });
     res.send(bytes);
+  }
+
+  // Bank file: each employee's name and salary for the month (.xlsx).
+  @Roles(RoleName.HR, RoleName.ADMIN, RoleName.PAYROLL)
+  @Get('bank-salary-file')
+  async bankSalaryFile(
+    @Query() query: PayrollQueryDto,
+    @CurrentUser() caller: JwtUserPayload,
+    @Res() res: Response,
+  ) {
+    const { bytes, filename } = await this.service.exportBankSalaryFile(query.month, caller);
+    sendFile(res, {
+      bytes,
+      filename,
+      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
   }
 
   // The bank's bulk-transfer upload file (.csv) for the month.

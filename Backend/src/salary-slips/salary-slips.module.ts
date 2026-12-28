@@ -16,6 +16,7 @@ import { PayrollEntriesService } from './payroll-entries.service';
 import { LoansController } from './loans.controller';
 import { LoansService } from './loans.service';
 import { TaxLedgerService } from './tax-ledger.service';
+import { PayrollLedgersService } from './payroll-ledgers.service';
 
 /**
  * Salary slips: HR / Admin generate a monthly slip PDF and email it; employees see their own.
@@ -41,6 +42,7 @@ import { TaxLedgerService } from './tax-ledger.service';
     PayrollEntriesService,
     LoansService,
     TaxLedgerService,
+    PayrollLedgersService,
   ],
   // Work orders add approved reimbursements to the payroll sheet.
   exports: [PayrollEntriesService],

@@ -186,6 +186,21 @@ export class TaxYearQueryDto {
   taxYear: number;
 }
 
+/** A range of months for the security deduction ledger, optionally for one employee. */
+export class PayrollLedgerQueryDto {
+  @Matches(MONTH_PATTERN, { message: 'from must be YYYY-MM' })
+  from: string;
+
+  @Matches(MONTH_PATTERN, { message: 'to must be YYYY-MM' })
+  to: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'employeeId must be a number' })
+  @Min(1)
+  employeeId?: number;
+}
+
 /**
  * PUT /payroll/:employeeId — save one row of the sheet. Send only the cells that changed.
  * HR / ADMIN may change every cell except `tax`; the accountant (PAYROLL role) only `tax` and
