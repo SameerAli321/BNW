@@ -6,17 +6,20 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import ExcelJS from 'exceljs';
-import { Between, In, Repository } from 'typeorm';
+import { Between, In, LessThan, Not, Repository } from 'typeorm';
 import { PayrollEntry } from '../entities/payroll-entry.entity';
 import { EmployeeProfile } from '../entities/employee-profile.entity';
 import { User } from '../entities/user.entity';
+import { EmployeeSecurity } from '../entities/employee-security.entity';
+import { UserStatus } from '../common/enums/user-status.enum';
 import { JwtUserPayload } from '../common/decorators/current-user.decorator';
-import { SECURITY_DEDUCTION_LABEL } from '../common/enums/salary-slip.enum';
+import { SECURITY_DEDUCTION_LABEL, SecurityDeductionMode } from '../common/enums/salary-slip.enum';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { canViewPayroll } from './salary-slips.service';
 import { pickInputs } from './payroll-entries.service';
 import { calculatePayroll, formatSalaryMonth } from './salary-calc';
 import { LedgerFile } from './tax-ledger.service';
+import { securityOf } from './security-deposits.service';
 
 const fullName = (u: Pick<User, 'firstName' | 'lastName'>) => `${u.firstName} ${u.lastName}`.trim();
 const MONEY = '#,##0.00';
@@ -57,15 +60,21 @@ const slug = (name: string) => name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-
 
 /**
  * The security deduction ledger over a range of months (e.g. the last 6), built from the saved
- * payroll rows like the tax ledger: the security deducted from each employee each month, the total
- * held over the range, and how many months security was deducted — for every employee or for one.
+ * payroll rows like the tax ledger. Security is kept like a loan in reverse: "Previous security" is
+ * everything held before the range (security deducted before the system, entered on the Security
+ * tab, plus earlier payroll rows), then each month's deduction, anything paid back, and the
+ * balance still owed to the employee — for every employee or for one.
  */
+/** Per employee, what is carried into the range and what was paid back inside it (paisa). */
+type Carry = { previous: number; paidBackInRange: number; paidBackMonth: string | null };
+
 @Injectable()
 export class PayrollLedgersService {
   constructor(
     @InjectRepository(PayrollEntry) private readonly entriesRepo: Repository<PayrollEntry>,
     @InjectRepository(EmployeeProfile) private readonly profilesRepo: Repository<EmployeeProfile>,
     @InjectRepository(User) private readonly usersRepo: Repository<User>,
+    @InjectRepository(EmployeeSecurity) private readonly securityRepo: Repository<EmployeeSecurity>,
     private readonly auditLog: AuditLogService,
   ) {}
 
@@ -77,13 +86,16 @@ export class PayrollLedgersService {
   ): Promise<LedgerFile> {
     this.assertCanView(caller);
     const months = this.range(from, to);
-    const rows = await this.rows(months, employeeId);
+    const [rows, carry] = await Promise.all([
+      this.rows(months, employeeId),
+      this.carry(from, to, employeeId),
+    ]);
     const label = this.rangeLabel(months);
     const workbook = this.workbook();
 
     if (employeeId) {
       const user = await this.employee(employeeId);
-      this.employeeSheet(workbook, user, rows, months, label);
+      this.employeeSheet(workbook, user, rows, months, label, carry.get(employeeId));
       this.logExport(caller, 'PAYROLL_SECURITY_LEDGER_EXPORTED', from, to, employeeId);
       return this.file(
         workbook,
@@ -91,9 +103,13 @@ export class PayrollLedgersService {
       );
     }
 
-    // 1. One line per employee: security deducted over the range.
+    const employees = await this.employeesWith(rows, carry);
+    const carryOf = (id: number) =>
+      carry.get(id) ?? { previous: 0, paidBackInRange: 0, paidBackMonth: null };
+
+    // 1. One line per employee: previous security, deducted in the range, paid back, balance.
     const ws = workbook.addWorksheet('Employee totals');
-    this.title(ws, `Security deduction ledger — ${label}`, 7);
+    this.title(ws, `Security deduction ledger — ${label}`, 11);
     ws.addRow([]);
     const head = this.header(
       ws.addRow([
@@ -102,41 +118,86 @@ export class PayrollLedgersService {
         'CNIC',
         'Department',
         'Security rule',
+        `Previous security (before ${shortMonth(from)})`,
         'Months deducted',
-        'Total security deducted',
+        'Deducted in period',
+        'Total held',
+        'Paid back',
+        'Balance to pay back',
       ]),
     );
     const first = head.number + 1;
-    const employees = this.employeesOf(rows);
     for (const e of employees) {
       const mine = rows.filter((r) => r.employeeId === e.employeeId);
+      const c = carryOf(e.employeeId);
+      const r = ws.rowCount + 1;
       ws.addRow([
         e.staffId ?? '',
         e.employeeName,
         e.nationalId ?? '',
         e.departmentName ?? '',
         e.securityRule,
-        mine.filter((r) => r.securityDeduction > 0).length,
+        c.previous / 100,
+        mine.filter((x) => x.securityDeduction > 0).length,
         this.sum(mine, 'securityDeduction'),
+        { formula: `F${r}+H${r}` },
+        c.paidBackInRange ? c.paidBackInRange / 100 : null,
+        { formula: `I${r}-N(J${r})` },
       ]);
     }
     this.finish(ws, employees.length, first, {
-      totals: ['', 'Total', '', '', '', 'F', 'G'],
-      widths: [12, 28, 18, 18, 16, 12, 20],
-      money: [7],
-      empty: `No payroll rows saved for ${label}`,
+      totals: ['', 'Total', '', '', '', 'F', 'G', 'H', 'I', 'J', 'K'],
+      widths: [12, 28, 18, 18, 16, 20, 12, 18, 16, 14, 20],
+      money: [6, 8, 9, 10, 11],
+      empty: `No security held for ${label}`,
     });
+    ws.views = [{ state: 'frozen', xSplit: 2, ySplit: head.number }];
 
-    // 2. Employee × month: security deducted each month.
-    this.employeeMonthMatrix(
-      workbook.addWorksheet('Employee by month'),
-      `Security deducted per employee per month — ${label}`,
-      employees,
-      rows,
-      months,
-      'securityDeduction',
-      'Total security',
+    // 2. Employee × month: previous security, each month's deduction, paid back and balance.
+    const matrix = workbook.addWorksheet('Employee by month');
+    const prevCol = 4;
+    const firstMonthCol = prevCol + 1;
+    const lastMonthCol = firstMonthCol + months.length - 1;
+    const paidCol = lastMonthCol + 1;
+    const balanceCol = paidCol + 1;
+    this.title(matrix, `Security deducted per employee per month — ${label}`, balanceCol);
+    matrix.addRow([]);
+    const mHead = this.header(
+      matrix.addRow([
+        'Staff ID',
+        'Employee',
+        'CNIC',
+        'Previous security',
+        ...months.map(shortMonth),
+        'Paid back',
+        'Balance to pay back',
+      ]),
     );
+    const mFirst = mHead.number + 1;
+    for (const e of employees) {
+      const mine = rows.filter((r) => r.employeeId === e.employeeId);
+      const c = carryOf(e.employeeId);
+      const r = matrix.rowCount + 1;
+      matrix.addRow([
+        e.staffId ?? '',
+        e.employeeName,
+        e.nationalId ?? '',
+        c.previous / 100,
+        ...months.map((m) => mine.find((x) => x.month === m)?.securityDeduction ?? null),
+        c.paidBackInRange ? c.paidBackInRange / 100 : null,
+        {
+          formula: `SUM(${col(prevCol)}${r}:${col(lastMonthCol)}${r})-N(${col(paidCol)}${r})`,
+        },
+      ]);
+    }
+    const mAmountCols = Array.from({ length: balanceCol - prevCol + 1 }, (_, k) => prevCol + k);
+    this.finish(matrix, employees.length, mFirst, {
+      totals: ['', 'Total', '', ...mAmountCols.map(col)],
+      widths: [12, 28, 18, 18, ...Array(months.length).fill(13), 14, 20],
+      money: mAmountCols,
+      empty: `No security held for ${label}`,
+    });
+    matrix.views = [{ state: 'frozen', xSplit: 2, ySplit: mHead.number }];
 
     // 3. Month-by-month totals.
     const summary = workbook.addWorksheet('Monthly summary');
@@ -168,6 +229,7 @@ export class PayrollLedgersService {
     rows: Row[],
     months: string[],
     label: string,
+    carry: Carry | undefined,
   ) {
     const ws = workbook.addWorksheet(sheetName(fullName(user)));
     this.title(ws, `Security deduction ledger — ${fullName(user)}`, 5);
@@ -181,29 +243,44 @@ export class PayrollLedgersService {
     ]);
     ws.addRow([]);
     const head = this.header(
-      ws.addRow([
-        'Month',
-        'Gross salary',
-        'Security rule',
-        'Security deducted',
-        'Cumulative security',
-      ]),
+      ws.addRow(['Month', 'Gross salary', 'Security rule', 'Security deducted', 'Security held']),
     );
-    const first = head.number + 1;
-    months.forEach((month, i) => {
+    // Opening line: everything held before the range.
+    const opening = ws.addRow([
+      `Previous security (before ${formatSalaryMonth(months[0])})`,
+      null,
+      '',
+      (carry?.previous ?? 0) / 100,
+      { formula: `D${head.number + 1}` },
+    ]);
+    opening.font = { italic: true };
+    const first = opening.number;
+    months.forEach((month) => {
       const row = rows.find((x) => x.month === month);
-      const r = first + i;
+      const r = ws.rowCount + 1;
       ws.addRow([
         formatSalaryMonth(month),
         row?.grossSalary ?? null,
         row?.securityRule ?? '',
         row?.securityDeduction ?? null,
-        { formula: i === 0 ? `N(D${r})` : `E${r - 1}+N(D${r})` },
+        { formula: `E${r - 1}+N(D${r})` },
       ]);
     });
-    this.finish(ws, months.length, first, {
-      totals: ['Total', '', '', 'D', ''],
-      widths: [18, 16, 16, 18, 20],
+    if (carry?.paidBackInRange) {
+      const r = ws.rowCount + 1;
+      const paid = ws.addRow([
+        `Paid back${carry.paidBackMonth ? ` (${formatSalaryMonth(carry.paidBackMonth)})` : ''}`,
+        null,
+        '',
+        -carry.paidBackInRange / 100,
+        { formula: `E${r - 1}+D${r}` },
+      ]);
+      paid.font = { color: { argb: 'FFC00000' } };
+    }
+    const lastRow = ws.rowCount;
+    this.finish(ws, lastRow - first + 1, first, {
+      totals: ['Balance to pay back', '', '', 'D', ''],
+      widths: [32, 16, 16, 18, 18],
       money: [2, 4, 5],
     });
     ws.addRow([]);
@@ -211,6 +288,81 @@ export class PayrollLedgersService {
     ws.addRow([
       `Months security deducted: ${rows.filter((r) => r.securityDeduction > 0).length}`,
     ]).font = { bold: true };
+  }
+
+  /**
+   * Previous security per employee = security entered as deducted before the system + security on
+   * saved payroll rows before `from` − anything paid back before `from`. Also what was paid back
+   * within the range.
+   */
+  private async carry(from: string, to: string, employeeId?: number): Promise<Map<number, Carry>> {
+    const [earlier, records] = await Promise.all([
+      this.entriesRepo.find({
+        where: {
+          salaryMonth: LessThan(from),
+          securityMode: Not(SecurityDeductionMode.NONE),
+          ...(employeeId ? { employeeId } : {}),
+        },
+      }),
+      this.securityRepo.find({ where: employeeId ? { employeeId } : {} }),
+    ]);
+    const result = new Map<number, Carry>();
+    const get = (id: number) => {
+      let c = result.get(id);
+      if (!c) result.set(id, (c = { previous: 0, paidBackInRange: 0, paidBackMonth: null }));
+      return c;
+    };
+    for (const e of earlier) get(e.employeeId).previous += Math.round(securityOf(e) * 100);
+    for (const rec of records) {
+      const c = get(rec.employeeId);
+      c.previous += Math.round(rec.previousAmount * 100);
+      const paid = Math.round(rec.paidBackAmount * 100);
+      if (paid > 0 && rec.paidBackMonth) {
+        if (rec.paidBackMonth < from) c.previous -= paid;
+        else if (rec.paidBackMonth <= to) {
+          c.paidBackInRange = paid;
+          c.paidBackMonth = rec.paidBackMonth;
+        }
+      }
+    }
+    return result;
+  }
+
+  /** Employees with a row in the range, plus anyone still holding previous security or paid back in it. */
+  private async employeesWith(rows: Row[], carry: Map<number, Carry>): Promise<Row[]> {
+    const list = this.employeesOf(rows);
+    const have = new Set(list.map((e) => e.employeeId));
+    const missing = [...carry.entries()]
+      .filter(([id, c]) => !have.has(id) && (c.previous !== 0 || c.paidBackInRange !== 0))
+      .map(([id]) => id);
+    if (!missing.length) return list;
+    const [users, profiles] = await Promise.all([
+      this.usersRepo.find({
+        where: { id: In(missing) },
+        relations: { department: true },
+        withDeleted: true,
+      }),
+      this.profilesRepo.find({ where: { userId: In(missing) } }),
+    ]);
+    const cnicOf = new Map(profiles.map((p) => [p.userId, p.nationalId]));
+    for (const u of users) {
+      list.push({
+        month: '',
+        employeeId: u.id,
+        employeeName: fullName(u),
+        staffId: u.employeeCode ?? null,
+        nationalId: cnicOf.get(u.id) ?? null,
+        departmentName: u.department?.name ?? null,
+        grossSalary: 0,
+        securityRule: u.deletedAt || u.status !== UserStatus.ACTIVE ? 'Left' : '',
+        securityDeduction: 0,
+      });
+    }
+    return list.sort(
+      (a, b) =>
+        (a.staffId ?? '￿').localeCompare(b.staffId ?? '￿', undefined, { numeric: true }) ||
+        a.employeeName.localeCompare(b.employeeName),
+    );
   }
 
   // ---- Data -------------------------------------------------------------------------------------
@@ -298,46 +450,6 @@ export class PayrollLedgersService {
   }
 
   // ---- Excel ------------------------------------------------------------------------------------
-
-  /** Staff ID, Employee, CNIC, one column per month, then a total — with a totals row. */
-  private employeeMonthMatrix(
-    ws: ExcelJS.Worksheet,
-    title: string,
-    employees: Row[],
-    rows: Row[],
-    months: string[],
-    key: Amount,
-    totalLabel: string,
-  ) {
-    const firstMonthCol = 4;
-    const lastMonthCol = firstMonthCol + months.length - 1;
-    const totalCol = lastMonthCol + 1;
-    this.title(ws, title, totalCol);
-    ws.addRow([]);
-    const head = this.header(
-      ws.addRow(['Staff ID', 'Employee', 'CNIC', ...months.map(shortMonth), totalLabel]),
-    );
-    const first = head.number + 1;
-    for (const e of employees) {
-      const mine = rows.filter((r) => r.employeeId === e.employeeId);
-      const r = ws.rowCount + 1;
-      ws.addRow([
-        e.staffId ?? '',
-        e.employeeName,
-        e.nationalId ?? '',
-        ...months.map((m) => mine.find((x) => x.month === m)?.[key] ?? null),
-        { formula: `SUM(${col(firstMonthCol)}${r}:${col(lastMonthCol)}${r})` },
-      ]);
-    }
-    const amountCols = Array.from({ length: months.length + 1 }, (_, k) => firstMonthCol + k);
-    this.finish(ws, employees.length, first, {
-      totals: ['', 'Total', '', ...amountCols.map(col)],
-      widths: [12, 28, 18, ...Array(months.length).fill(13), 18],
-      money: amountCols,
-      empty: 'No payroll rows saved for these months',
-    });
-    ws.views = [{ state: 'frozen', xSplit: 2, ySplit: head.number }];
-  }
 
   /** Totals row (or an "empty" note), column widths and money formats. */
   private finish(

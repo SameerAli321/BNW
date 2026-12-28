@@ -97,8 +97,8 @@ export function DeductionLedgerDialog({ month: sheetMonth, employees, onClose }:
             onChange={(event) => setScope(event.target.value as Scope)}
             helperText={
               scope === 'ALL'
-                ? 'Each employee’s total security deducted over the months, how many months it was deducted, security per month, and monthly totals.'
-                : 'One employee’s security deduction month by month, with a running total and how many months it was deducted.'
+                ? 'Each employee’s previous security (held before the start month), security deducted each month, anything paid back, and the balance still to pay back — with monthly totals.'
+                : 'One employee’s previous security, then each month’s deduction with the running amount held, any pay back, and the balance to pay back.'
             }
           >
             <MenuItem value="ALL">Every employee</MenuItem>

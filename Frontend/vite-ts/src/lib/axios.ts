@@ -206,6 +206,13 @@ export const endpoints = {
     list: '/loans',
     cancel: (id: number | string) => `/loans/${id}/cancel`,
   },
+  // Security held back from salary, paid back when an employee leaves.
+  securityDeposits: {
+    list: '/security-deposits',
+    previous: (employeeId: number | string) => `/security-deposits/${employeeId}/previous`,
+    payBack: (employeeId: number | string) => `/security-deposits/${employeeId}/pay-back`,
+    undoPayBack: (employeeId: number | string) => `/security-deposits/${employeeId}/undo-pay-back`,
+  },
   // About us — company details + CEO message (CEO / HR / ADMIN edit; photo upload is multipart 'file').
   about: {
     root: '/about',

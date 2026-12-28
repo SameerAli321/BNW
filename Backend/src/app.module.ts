@@ -36,6 +36,7 @@ import { AppSetting } from './entities/app-setting.entity';
 import { SalarySlip } from './entities/salary-slip.entity';
 import { PayrollEntry } from './entities/payroll-entry.entity';
 import { EmployeeLoan } from './entities/employee-loan.entity';
+import { EmployeeSecurity } from './entities/employee-security.entity';
 import { Booking } from './entities/booking.entity';
 import { BookingParticipant } from './entities/booking-participant.entity';
 import { BookingResource } from './entities/booking-resource.entity';
@@ -122,6 +123,7 @@ import { RolesGuard } from './common/guards/roles.guard';
           SalarySlip,
           PayrollEntry,
           EmployeeLoan,
+          EmployeeSecurity,
           Booking,
           BookingParticipant,
           BookingResource,

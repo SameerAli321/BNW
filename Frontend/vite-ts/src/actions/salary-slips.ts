@@ -371,7 +371,10 @@ const revalidateSalarySlips = () =>
     const url = Array.isArray(key) ? key[0] : key;
     return (
       typeof url === 'string' &&
-      (url.startsWith('/salary-slips') || url.startsWith('/payroll') || url.startsWith('/loans'))
+      (url.startsWith('/salary-slips') ||
+        url.startsWith('/payroll') ||
+        url.startsWith('/loans') ||
+        url.startsWith('/security-deposits'))
     );
   });
 
@@ -651,4 +654,73 @@ export async function cancelLoan(id: number): Promise<EmployeeLoanDto> {
 export function loanMonthlyInstalment(principal: number, instalments: number): number {
   if (!(principal > 0) || !(instalments > 0)) return 0;
   return instalments === 1 ? principal : Math.round((principal * 100) / instalments) / 100;
+}
+
+// ---- Security deposits ------------------------------------------------
+
+export type SecurityStatus = 'HOLDING' | 'PAID_BACK';
+
+export interface EmployeeSecurityDto {
+  employeeId: number;
+  employeeName: string;
+  employeeCode: string | null;
+  /** INACTIVE = has left — their security is due back. */
+  employeeStatus: 'ACTIVE' | 'INACTIVE';
+  /** Security deducted before payroll ran in the system. */
+  previousAmount: number;
+  deductedThroughPayroll: number;
+  monthsDeducted: number;
+  firstMonth: string | null;
+  lastMonth: string | null;
+  totalHeld: number;
+  paidBack: number;
+  paidBackMonth: string | null;
+  paidBackMonthLabel: string | null;
+  /** What the company still owes the employee. */
+  balance: number;
+  status: SecurityStatus;
+  notes: string | null;
+}
+
+export function useGetSecurityDeposits(query: { includePaidBack?: boolean } = {}) {
+  const params = query.includePaidBack ? { includePaidBack: true } : {};
+  const { data, isLoading, error } = useSWR<{ data: EmployeeSecurityDto[] }>(
+    [endpoints.securityDeposits.list, { params }],
+    fetcher,
+    swrOptions
+  );
+  return useMemo(
+    () => ({
+      deposits: data?.data || [],
+      depositsLoading: isLoading,
+      depositsError: error as Error | undefined,
+    }),
+    [data?.data, isLoading, error]
+  );
+}
+
+/** Security deducted before the system was used ("previous security"). */
+export async function setPreviousSecurity(
+  employeeId: number,
+  payload: { previousAmount: number; notes?: string }
+): Promise<EmployeeSecurityDto> {
+  const res = await axiosInstance.put(endpoints.securityDeposits.previous(employeeId), payload);
+  await revalidateSalarySlips();
+  return res.data.data;
+}
+
+/** Records security paid back — leave out amount to pay back everything held. */
+export async function payBackSecurity(
+  employeeId: number,
+  payload: { month: string; amount?: number }
+): Promise<EmployeeSecurityDto> {
+  const res = await axiosInstance.post(endpoints.securityDeposits.payBack(employeeId), payload);
+  await revalidateSalarySlips();
+  return res.data.data;
+}
+
+export async function undoSecurityPayBack(employeeId: number): Promise<EmployeeSecurityDto> {
+  const res = await axiosInstance.post(endpoints.securityDeposits.undoPayBack(employeeId));
+  await revalidateSalarySlips();
+  return res.data.data;
 }

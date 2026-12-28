@@ -19,15 +19,16 @@ import { RoleBasedGuard } from 'src/auth/guard';
 import { useAuthContext } from 'src/auth/hooks';
 
 import { LoansPanel } from '../loans-panel';
+import { SecurityPanel } from '../security-panel';
 import { PayrollSheetPanel } from '../payroll-sheet';
 
 // ----------------------------------------------------------------------
 
-type CalculationTab = 'payroll' | 'loans';
+type CalculationTab = 'payroll' | 'loans' | 'security';
 
 /**
  * Salary Calculation (Finance & Reports): the monthly payroll sheet — where each employee's salary
- * slip is generated from their row — and employee loans. HR / Admin and the accountant (who fills
+ * slip is generated from their row — employee loans and security held. HR / Admin and the accountant (who fills
  * in Tax and Paid). The slips themselves are viewed and emailed on Salary Slips.
  */
 export function SalaryCalculationView() {
@@ -70,10 +71,12 @@ export function SalaryCalculationView() {
           >
             <Tab value="payroll" label="Payroll sheet" />
             <Tab value="loans" label="Loans" />
+            <Tab value="security" label="Security" />
           </Tabs>
 
           {tab === 'payroll' && <PayrollSheetPanel />}
           {tab === 'loans' && <LoansPanel canManage={canManage} />}
+          {tab === 'security' && <SecurityPanel canManage={canManage} />}
         </Card>
       </DashboardContent>
     </RoleBasedGuard>

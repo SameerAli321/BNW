@@ -304,3 +304,47 @@ export class QueryLoansDto {
   @IsBoolean()
   includeClosed?: boolean;
 }
+
+// ---- Security deposits ---------------------------------------------------
+
+export class QuerySecurityDepositsDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  employeeId?: number;
+
+  /** Also list employees whose security has been paid back in full. */
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  includePaidBack?: boolean;
+}
+
+/** PUT /security-deposits/:employeeId/previous — security deducted before the system was used. */
+export class SetPreviousSecurityDto {
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Enter the previous security amount' })
+  @Min(0, { message: 'The amount cannot be negative' })
+  @Max(MAX_AMOUNT)
+  previousAmount: number;
+
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+}
+
+/** POST /security-deposits/:employeeId/pay-back — leave out amount to pay back everything held. */
+export class PayBackSecurityDto {
+  @Matches(MONTH_PATTERN, { message: 'month must be YYYY-MM' })
+  month: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Enter the amount paid back' })
+  @Min(0.01, { message: 'The amount must be more than zero' })
+  @Max(MAX_AMOUNT)
+  amount?: number;
+}
