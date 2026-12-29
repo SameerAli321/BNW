@@ -1,3 +1,4 @@
+import type { Theme } from '@mui/material/styles';
 import type {
   PayrollRow,
   SalarySlipDto,
@@ -23,6 +24,7 @@ import TableCell from '@mui/material/TableCell';
 import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
+import TableContainer from '@mui/material/TableContainer';
 import InputAdornment from '@mui/material/InputAdornment';
 import CircularProgress from '@mui/material/CircularProgress';
 
@@ -45,7 +47,6 @@ import {
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
-import { Scrollbar } from 'src/components/scrollbar';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 
 import { TaxLedgerDialog } from './tax-ledger-dialog';
@@ -55,6 +56,34 @@ import { SalarySlipPreviewDialog } from './salary-slip-components';
 // ----------------------------------------------------------------------
 
 const EMAIL_STATUS_COLOR = { NOT_SENT: 'default', SENT: 'success', FAILED: 'error' } as const;
+
+// Frozen panes: the two header rows stay at the top and Staff ID + Employee name stay on the left
+// while the sheet scrolls.
+const HEAD_ROW_HEIGHT = 38;
+const STAFF_ID_WIDTH = 90;
+const NAME_WIDTH = 240;
+const frozen = (left: number, last = false) =>
+  ({
+    position: 'sticky',
+    left,
+    zIndex: 1,
+    bgcolor: 'background.paper',
+    ...(last && { boxShadow: (theme: Theme) => `inset -1px 0 0 ${theme.vars.palette.divider}` }),
+  }) as const;
+const staffIdCell = {
+  ...frozen(0),
+  width: STAFF_ID_WIDTH,
+  minWidth: STAFF_ID_WIDTH,
+  maxWidth: STAFF_ID_WIDTH,
+};
+const nameCell = {
+  ...frozen(STAFF_ID_WIDTH, true),
+  minWidth: NAME_WIDTH,
+  maxWidth: NAME_WIDTH,
+  whiteSpace: 'normal',
+};
+/** Header cells are already sticky (stickyHeader); the frozen ones sit above the other cells. */
+const frozenHead = { left: 0, zIndex: 3 };
 
 type Draft = Record<Exclude<keyof PayrollEntryInputs, 'securityMode' | 'loanOverride'>, string> & {
   securityMode: SecurityDeductionMode;
@@ -328,12 +357,20 @@ export function PayrollSheetPanel() {
         </Alert>
       )}
 
-      <Scrollbar>
-        <Table size="small" sx={{ minWidth: 2050, '& td, & th': { whiteSpace: 'nowrap' } }}>
+      <TableContainer sx={{ maxHeight: 'calc(100vh - 240px)', minHeight: 320 }}>
+        <Table
+          stickyHeader
+          size="small"
+          sx={{ minWidth: 2050, '& td, & th': { whiteSpace: 'nowrap' } }}
+        >
           <TableHead>
-            <TableRow>
-              <TableCell rowSpan={2}>Staff ID</TableCell>
-              <TableCell rowSpan={2}>Employee name</TableCell>
+            <TableRow sx={{ height: HEAD_ROW_HEIGHT }}>
+              <TableCell rowSpan={2} sx={{ ...staffIdCell, ...frozenHead }}>
+                Staff ID
+              </TableCell>
+              <TableCell rowSpan={2} sx={{ ...nameCell, ...frozenHead, left: STAFF_ID_WIDTH }}>
+                Employee name
+              </TableCell>
               <TableCell rowSpan={2}>ID card number</TableCell>
               <TableCell rowSpan={2}>Bank details</TableCell>
               <TableCell rowSpan={2} align="right">
@@ -361,7 +398,7 @@ export function PayrollSheetPanel() {
                 Salary slip
               </TableCell>
             </TableRow>
-            <TableRow>
+            <TableRow sx={{ '& th': { top: HEAD_ROW_HEIGHT } }}>
               <TableCell align="right">Unpaid holidays</TableCell>
               <TableCell align="right">Security deduction</TableCell>
               <TableCell align="right">Tax</TableCell>
@@ -405,9 +442,11 @@ export function PayrollSheetPanel() {
               ))}
             {sheet && totals && !!rows.length && (
               <TableRow sx={{ '& td': { fontWeight: 700, bgcolor: 'background.neutral' } }}>
-                <TableCell colSpan={4}>
+                <TableCell sx={staffIdCell} />
+                <TableCell sx={nameCell}>
                   Total{filtered ? ` (${rows.length} shown)` : ` (${rows.length})`}
                 </TableCell>
+                <TableCell colSpan={2} />
                 <TableCell align="right">{money(totals.grossSalary)}</TableCell>
                 <TableCell align="right">{money(totals.taxableSalary)}</TableCell>
                 <TableCell align="right">{money(totals.unpaidDeduction)}</TableCell>
@@ -427,7 +466,7 @@ export function PayrollSheetPanel() {
             )}
           </TableBody>
         </Table>
-      </Scrollbar>
+      </TableContainer>
       <Typography
         variant="caption"
         component="p"
@@ -623,8 +662,8 @@ function PayrollSheetRow({ row, month, daysInMonth, canEditAll, canEditTax, onVi
 
   return (
     <TableRow hover sx={{ verticalAlign: 'top', '& td': { py: 1 } }}>
-      <TableCell>{row.staffId ?? '—'}</TableCell>
-      <TableCell>
+      <TableCell sx={staffIdCell}>{row.staffId ?? '—'}</TableCell>
+      <TableCell sx={nameCell}>
         <Typography variant="subtitle2">{row.employeeName}</Typography>
         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
           {[row.designation, row.departmentName].filter(Boolean).join(' · ') || '—'}
