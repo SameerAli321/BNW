@@ -74,6 +74,7 @@ export class SecurityDepositsService {
           'securityAmount',
           'tax',
           'loanOverride',
+          'nonTaxableDeduction',
           'nonTaxableAddition',
           'taxableAddition',
           'paid',

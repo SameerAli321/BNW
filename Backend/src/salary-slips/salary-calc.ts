@@ -16,6 +16,8 @@ export type PayrollInputs = {
   securityAmount: number;
   tax: number;
   loanDeduction: number;
+  /** Taken off after tax: lowers net salary, not taxable salary. */
+  nonTaxableDeduction: number;
   nonTaxableAddition: number;
   taxableAddition: number;
   paid: number;
@@ -29,7 +31,7 @@ export type PayrollTotals = {
   totalAdditions: number;
   /** Gross + additions — "Total earnings" on the slip. */
   totalEarnings: number;
-  /** Unpaid + security + tax + loan. */
+  /** Unpaid + security + tax + loan + non-taxable deduction. */
   totalDeductions: number;
   netSalary: number;
   balance: number;
@@ -48,7 +50,7 @@ const SECURITY_PERCENT: Record<SecurityDeductionMode, number | null> = {
  *   Unpaid salary   = Per working day × Unpaid holidays           (B17 = B15*B16)
  *   Security        = 5% / 10% of Gross, or a manual amount
  *   Taxable salary  = Gross − Unpaid − Security + Taxable addition (F = E-G-H+L)
- *   Net salary      = Gross − Unpaid − Security − Tax − Loan
+ *   Net salary      = Gross − Unpaid − Security − Tax − Loan − Non-taxable deduction
  *                     + Non-taxable addition + Taxable addition    (M = E-G-H-I-J+K+L)
  *   Balance         = Net − Paid                                   (O = M-N)
  * Unpaid is worked out as Gross × days / working days so it is rounded once, not twice.
@@ -62,9 +64,10 @@ export function calculatePayroll(input: PayrollInputs): PayrollTotals {
     percent === null ? toPaisa(input.securityAmount) : Math.round((gross * percent) / 100);
   const tax = toPaisa(input.tax);
   const loan = toPaisa(input.loanDeduction);
+  const nonTaxableDeduction = toPaisa(input.nonTaxableDeduction);
   const nonTaxable = toPaisa(input.nonTaxableAddition);
   const taxable = toPaisa(input.taxableAddition);
-  const deductions = unpaid + security + tax + loan;
+  const deductions = unpaid + security + tax + loan + nonTaxableDeduction;
   const net = gross - deductions + nonTaxable + taxable;
   return {
     perDaySalary: workingDays ? Math.round(gross / workingDays) / 100 : 0,

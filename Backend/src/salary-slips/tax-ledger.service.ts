@@ -28,6 +28,7 @@ type LedgerRow = {
   securityDeduction: number;
   taxableAddition: number;
   nonTaxableAddition: number;
+  nonTaxableDeduction: number;
   taxableSalary: number;
   tax: number;
 };
@@ -98,6 +99,7 @@ export class TaxLedgerService {
           securityDeduction: calc.securityDeduction,
           taxableAddition: entry.taxableAddition,
           nonTaxableAddition: entry.nonTaxableAddition,
+          nonTaxableDeduction: entry.nonTaxableDeduction,
           taxableSalary: calc.taxableSalary,
           tax: entry.tax,
         };
@@ -225,7 +227,7 @@ export class TaxLedgerService {
 
     const workbook = this.workbook();
     const ws = workbook.addWorksheet(sheetName(fullName(user)));
-    this.title(ws, `Tax ledger — ${fullName(user)}`, 10);
+    this.title(ws, `Tax ledger — ${fullName(user)}`, 11);
     ws.addRow([taxYearLabel(taxYear)]);
     ws.addRow([
       `Staff ID: ${user.employeeCode ?? '—'}`,
@@ -244,6 +246,7 @@ export class TaxLedgerService {
       'Security',
       'Taxable addition',
       'Non-taxable addition',
+      'Non-taxable deduction',
       'Taxable salary',
       'Tax deducted',
       'Cumulative taxable',
@@ -261,16 +264,17 @@ export class TaxLedgerService {
         row?.securityDeduction ?? null,
         row?.taxableAddition ?? null,
         row?.nonTaxableAddition ?? null,
+        row?.nonTaxableDeduction ?? null,
         row?.taxableSalary ?? null,
         row?.tax ?? null,
-        { formula: i === 0 ? `G${r}` : `I${r - 1}+G${r}` },
         { formula: i === 0 ? `H${r}` : `J${r - 1}+H${r}` },
+        { formula: i === 0 ? `I${r}` : `K${r - 1}+I${r}` },
       ]);
     });
     const last = first + months.length - 1;
-    this.totalRow(ws, ['Total', 'B', 'C', 'D', 'E', 'F', 'G', 'H', '', ''], first, last);
-    this.widths(ws, [18, 16, 16, 14, 16, 18, 16, 16, 18, 16]);
-    this.money(ws, [2, 3, 4, 5, 6, 7, 8, 9, 10], first);
+    this.totalRow(ws, ['Total', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', '', ''], first, last);
+    this.widths(ws, [18, 16, 16, 14, 16, 18, 18, 16, 16, 18, 16]);
+    this.money(ws, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], first);
 
     const slug = fullName(user)
       .replace(/[^A-Za-z0-9]+/g, '-')
@@ -282,7 +286,7 @@ export class TaxLedgerService {
 
   private addMonthSheet(workbook: ExcelJS.Workbook, rows: LedgerRow[], label: string) {
     const ws = workbook.addWorksheet(sheetName(label));
-    this.title(ws, `Tax ledger — ${label}`, 12);
+    this.title(ws, `Tax ledger — ${label}`, 13);
     ws.addRow([]);
     const head = ws.addRow([
       'Staff ID',
@@ -295,6 +299,7 @@ export class TaxLedgerService {
       'Security',
       'Taxable addition',
       'Non-taxable addition',
+      'Non-taxable deduction',
       'Taxable salary',
       'Tax deducted',
     ]);
@@ -312,6 +317,7 @@ export class TaxLedgerService {
         r.securityDeduction,
         r.taxableAddition,
         r.nonTaxableAddition,
+        r.nonTaxableDeduction,
         r.taxableSalary,
         r.tax,
       ]);
@@ -319,15 +325,15 @@ export class TaxLedgerService {
     if (rows.length) {
       this.totalRow(
         ws,
-        ['', 'Total', '', '', '', 'F', 'G', 'H', 'I', 'J', 'K', 'L'],
+        ['', 'Total', '', '', '', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'],
         first,
         first + rows.length - 1,
       );
     } else {
       ws.addRow(['', `No payroll rows saved for ${label}`]);
     }
-    this.widths(ws, [12, 28, 18, 22, 18, 16, 16, 14, 16, 18, 16, 16]);
-    this.money(ws, [6, 7, 8, 9, 10, 11, 12], first);
+    this.widths(ws, [12, 28, 18, 22, 18, 16, 16, 14, 16, 18, 18, 16, 16]);
+    this.money(ws, [6, 7, 8, 9, 10, 11, 12, 13], first);
     ws.views = [{ state: 'frozen', xSplit: 2, ySplit: head.number }];
   }
 

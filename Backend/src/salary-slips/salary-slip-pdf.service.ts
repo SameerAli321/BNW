@@ -179,6 +179,7 @@ export class SalarySlipPdfService {
               : 'Loan Deduction',
             slip.loanDeduction,
           ],
+          ['Non-taxable Deduction', slip.nonTaxableDeduction],
         ]
       : [
           ...slip.deductions.map((item): [string, number] => [item.label, item.amount]),

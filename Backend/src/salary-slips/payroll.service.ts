@@ -112,6 +112,7 @@ type PayrollTotalsRow = Record<
   | 'securityDeduction'
   | 'tax'
   | 'loanDeduction'
+  | 'nonTaxableDeduction'
   | 'nonTaxableAddition'
   | 'taxableAddition'
   | 'netSalary'
@@ -247,6 +248,7 @@ export class PayrollService {
         add('securityDeduction', r.calc.securityDeduction);
         add('tax', r.inputs.tax);
         add('loanDeduction', r.loanDeduction);
+        add('nonTaxableDeduction', r.inputs.nonTaxableDeduction);
         add('nonTaxableAddition', r.inputs.nonTaxableAddition);
         add('taxableAddition', r.inputs.taxableAddition);
         add('netSalary', r.calc.netSalary);
@@ -261,6 +263,7 @@ export class PayrollService {
         securityDeduction: 0,
         tax: 0,
         loanDeduction: 0,
+        nonTaxableDeduction: 0,
         nonTaxableAddition: 0,
         taxableAddition: 0,
         netSalary: 0,
@@ -313,10 +316,10 @@ export class PayrollService {
     const border: Partial<ExcelJS.Borders> = { top: thin, left: thin, bottom: thin, right: thin };
     const AMOUNT = '_-* #,##0_-;-* #,##0_-;_-* "-"??_-;_-@_-';
 
-    // A..N: Staff ID, Name, CNIC, Gross, Taxable, 4 deductions, 2 additions, Net, Paid, Balance.
-    const widths = [10, 30, 18, 14, 14, 14, 14, 10, 15, 20, 18, 12, 12, 12];
+    // A..O: Staff ID, Name, CNIC, Gross, Taxable, 5 deductions, 2 additions, Net, Paid, Balance.
+    const widths = [10, 30, 18, 14, 14, 14, 14, 10, 15, 16, 20, 18, 12, 12, 12];
     widths.forEach((width, i) => (ws.getColumn(i + 1).width = width));
-    const LAST_COL = 'N';
+    const LAST_COL = 'O';
 
     // Rows 1–2: title.
     ws.mergeCells(`A1:${LAST_COL}1`);
@@ -346,6 +349,7 @@ export class PayrollService {
       '',
       '',
       '',
+      '',
       'Additions',
       '',
       'Net Salary',
@@ -362,6 +366,7 @@ export class PayrollService {
       'Security Deduction',
       'Tax',
       'Loan Deduction',
+      'Non taxable deduction',
       'Non taxable addition',
       'Taxable addition',
       '',
@@ -370,16 +375,16 @@ export class PayrollService {
     ];
     ws.getRow(3).values = header3;
     ws.getRow(4).values = header4;
-    for (const col of ['A', 'B', 'C', 'D', 'E', 'L', 'M', 'N']) ws.mergeCells(`${col}3:${col}4`);
-    ws.mergeCells('F3:I3');
-    ws.mergeCells('J3:K3');
+    for (const col of ['A', 'B', 'C', 'D', 'E', 'M', 'N', 'O']) ws.mergeCells(`${col}3:${col}4`);
+    ws.mergeCells('F3:J3');
+    ws.mergeCells('K3:L3');
     for (const r of [3, 4]) {
       const row = ws.getRow(r);
       row.height = r === 4 ? 30 : 20;
       row.eachCell({ includeEmpty: true }, (cell, col) => {
         cell.font = { bold: true };
         cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-        cell.fill = r === 4 && col >= 6 && col <= 11 ? SUBHEADER_FILL : HEADER_FILL;
+        cell.fill = r === 4 && col >= 6 && col <= 12 ? SUBHEADER_FILL : HEADER_FILL;
         cell.border = border;
       });
     }
@@ -399,6 +404,7 @@ export class PayrollService {
         row.calc.securityDeduction,
         row.inputs.tax,
         row.loanDeduction,
+        row.inputs.nonTaxableDeduction,
         row.inputs.nonTaxableAddition,
         row.inputs.taxableAddition,
         row.calc.netSalary,
@@ -410,9 +416,9 @@ export class PayrollService {
         cell.border = border;
         if (col >= 4) cell.numFmt = AMOUNT;
         if (col === 1) cell.alignment = { horizontal: 'center' };
-        if (col === 12) cell.fill = NET_FILL;
-        if (col === 14) {
-          cell.value = { formula: `L${added.number}-M${added.number}`, result: row.calc.balance };
+        if (col === 13) cell.fill = NET_FILL;
+        if (col === 15) {
+          cell.value = { formula: `M${added.number}-N${added.number}`, result: row.calc.balance };
           cell.fill = BALANCE_FILL;
         }
       });
@@ -428,11 +434,12 @@ export class PayrollService {
       G: t.securityDeduction,
       H: t.tax,
       I: t.loanDeduction,
-      J: t.nonTaxableAddition,
-      K: t.taxableAddition,
-      L: t.netSalary,
-      M: t.paid,
-      N: t.balance,
+      J: t.nonTaxableDeduction,
+      K: t.nonTaxableAddition,
+      L: t.taxableAddition,
+      M: t.netSalary,
+      N: t.paid,
+      O: t.balance,
     };
     const totalRow = ws.addRow([]);
     for (const [col, result] of Object.entries(totalsByCol)) {
@@ -440,7 +447,7 @@ export class PayrollService {
       cell.value = sheet.rows.length ? { formula: `SUM(${col}${first}:${col}${last})`, result } : 0;
     }
     totalRow.height = 20;
-    for (let col = 1; col <= 14; col++) {
+    for (let col = 1; col <= 15; col++) {
       const cell = totalRow.getCell(col);
       cell.fill = TOTAL_FILL;
       cell.border = border;
@@ -680,6 +687,7 @@ export class PayrollService {
       securityMode: inputs.securityMode,
       securityAmount: inputs.securityAmount,
       loanDeduction: inputs.loanOverride ?? undefined,
+      nonTaxableDeduction: inputs.nonTaxableDeduction,
       nonTaxableAddition: inputs.nonTaxableAddition,
       taxableAddition: inputs.taxableAddition,
       regenerate,

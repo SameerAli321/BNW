@@ -57,6 +57,10 @@ class PayrollInputsDto {
   @Amount()
   securityAmount?: number;
 
+  /** Taken off the salary after tax (does not lower taxable salary). */
+  @Amount()
+  nonTaxableDeduction?: number;
+
   @Amount()
   nonTaxableAddition?: number;
 

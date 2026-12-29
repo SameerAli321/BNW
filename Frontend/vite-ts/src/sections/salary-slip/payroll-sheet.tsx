@@ -71,6 +71,7 @@ const draftFrom = (inputs: PayrollEntryInputs): Draft => ({
   securityAmount: text(inputs.securityAmount),
   tax: text(inputs.tax),
   loanOverride: inputs.loanOverride === null ? '' : String(inputs.loanOverride),
+  nonTaxableDeduction: text(inputs.nonTaxableDeduction),
   nonTaxableAddition: text(inputs.nonTaxableAddition),
   taxableAddition: text(inputs.taxableAddition),
   paid: text(inputs.paid),
@@ -168,6 +169,7 @@ export function PayrollSheetPanel() {
       securityDeduction: sum((r) => r.calc.securityDeduction),
       tax: sum((r) => r.inputs.tax),
       loanDeduction: sum((r) => r.loanDeduction),
+      nonTaxableDeduction: sum((r) => r.inputs.nonTaxableDeduction),
       nonTaxableAddition: sum((r) => r.inputs.nonTaxableAddition),
       taxableAddition: sum((r) => r.inputs.taxableAddition),
       netSalary: sum((r) => r.calc.netSalary),
@@ -340,7 +342,7 @@ export function PayrollSheetPanel() {
               <TableCell rowSpan={2} align="right">
                 Taxable salary
               </TableCell>
-              <TableCell colSpan={4} align="center" sx={{ borderBottom: 0 }}>
+              <TableCell colSpan={5} align="center" sx={{ borderBottom: 0 }}>
                 Deductions
               </TableCell>
               <TableCell colSpan={2} align="center" sx={{ borderBottom: 0 }}>
@@ -364,6 +366,7 @@ export function PayrollSheetPanel() {
               <TableCell align="right">Security deduction</TableCell>
               <TableCell align="right">Tax</TableCell>
               <TableCell align="right">Loan deduction</TableCell>
+              <TableCell align="right">Non-taxable deduction</TableCell>
               <TableCell align="right">Non-taxable</TableCell>
               <TableCell align="right">Taxable</TableCell>
             </TableRow>
@@ -371,7 +374,7 @@ export function PayrollSheetPanel() {
           <TableBody>
             {sheetLoading && (
               <TableRow>
-                <TableCell colSpan={16} sx={{ py: 6, textAlign: 'center' }}>
+                <TableCell colSpan={17} sx={{ py: 6, textAlign: 'center' }}>
                   <CircularProgress size={28} />
                 </TableCell>
               </TableRow>
@@ -379,7 +382,7 @@ export function PayrollSheetPanel() {
             {!sheetLoading && sheet && !rows.length && (
               <TableRow>
                 <TableCell
-                  colSpan={16}
+                  colSpan={17}
                   sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}
                 >
                   {filtered
@@ -411,6 +414,7 @@ export function PayrollSheetPanel() {
                 <TableCell align="right">{money(totals.securityDeduction)}</TableCell>
                 <TableCell align="right">{money(totals.tax)}</TableCell>
                 <TableCell align="right">{money(totals.loanDeduction)}</TableCell>
+                <TableCell align="right">{money(totals.nonTaxableDeduction)}</TableCell>
                 <TableCell align="right">{money(totals.nonTaxableAddition)}</TableCell>
                 <TableCell align="right">{money(totals.taxableAddition)}</TableCell>
                 <TableCell align="right">{money(totals.netSalary)}</TableCell>
@@ -430,8 +434,8 @@ export function PayrollSheetPanel() {
         sx={{ px: 2.5, py: 1.5, color: 'text.secondary' }}
       >
         Amounts in Rs. Unpaid holidays = Gross ÷ Working days × days · Taxable = Gross − Unpaid −
-        Security + Taxable addition · Net = Gross − Unpaid − Security − Tax − Loan + Additions ·
-        Balance = Net − Paid.
+        Security + Taxable addition · Net = Gross − Unpaid − Security − Tax − Loan − Non-taxable
+        deduction + Additions · Balance = Net − Paid.
       </Typography>
 
       {viewing !== null && typeof viewing !== 'number' && (
@@ -495,6 +499,7 @@ function PayrollSheetRow({ row, month, daysInMonth, canEditAll, canEditTax, onVi
     securityAmount: num(draft.securityAmount),
     tax: num(draft.tax),
     loanDeduction,
+    nonTaxableDeduction: num(draft.nonTaxableDeduction),
     nonTaxableAddition: num(draft.nonTaxableAddition),
     taxableAddition: num(draft.taxableAddition),
     paid: num(draft.paid),
@@ -710,6 +715,7 @@ function PayrollSheetRow({ row, month, daysInMonth, canEditAll, canEditTax, onVi
           </Tooltip>
         )}
       </TableCell>
+      <TableCell align="right">{cell('nonTaxableDeduction')}</TableCell>
       <TableCell align="right">{cell('nonTaxableAddition')}</TableCell>
       <TableCell align="right">{cell('taxableAddition')}</TableCell>
       <TableCell

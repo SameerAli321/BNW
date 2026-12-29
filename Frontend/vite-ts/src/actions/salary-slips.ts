@@ -63,6 +63,7 @@ export interface SalarySlipDto {
   loanInstalmentNo: number | null;
   loanInstalments: number | null;
   loanBalanceAfter: number | null;
+  nonTaxableDeduction: number;
   nonTaxableAddition: number;
   taxableAddition: number;
   taxableSalary: number | null;
@@ -129,6 +130,8 @@ export type CreateSalarySlipPayload = {
   // No tax: the accountant enters it on the payroll sheet and the slip takes it from there.
   /** Leave out to take the scheduled loan instalment. */
   loanDeduction?: number;
+  /** Taken off after tax — lowers net salary, not taxable salary. */
+  nonTaxableDeduction: number;
   nonTaxableAddition: number;
   taxableAddition: number;
   paymentDate?: string;
@@ -148,6 +151,8 @@ export type PayrollEntryInputs = {
   tax: number;
   /** Null = the loan schedule's instalment. */
   loanOverride: number | null;
+  /** Taken off after tax — lowers net salary, not taxable salary. */
+  nonTaxableDeduction: number;
   nonTaxableAddition: number;
   taxableAddition: number;
   paid: number;
@@ -208,6 +213,7 @@ export type PayrollTotalsRow = Record<
   | 'securityDeduction'
   | 'tax'
   | 'loanDeduction'
+  | 'nonTaxableDeduction'
   | 'nonTaxableAddition'
   | 'taxableAddition'
   | 'netSalary'
@@ -317,7 +323,7 @@ const SECURITY_PERCENT: Record<SecurityDeductionMode, number | null> = {
  * The "Payroll for IT" sheet formula — same as the backend's calculatePayroll (in paisa):
  * Per day = Gross / Working days; Unpaid = Per day × Unpaid holidays; Security = 5% / 10% of
  * Gross or manual; Taxable = Gross − Unpaid − Security + Taxable addition;
- * Net = Gross − Unpaid − Security − Tax − Loan + Non-taxable + Taxable addition; Balance = Net − Paid.
+ * Net = Gross − Unpaid − Security − Tax − Loan − Non-taxable deduction + Non-taxable + Taxable addition; Balance = Net − Paid.
  */
 export function calculatePayroll(input: {
   grossSalary: number;
@@ -327,6 +333,7 @@ export function calculatePayroll(input: {
   securityAmount: number;
   tax: number;
   loanDeduction: number;
+  nonTaxableDeduction: number;
   nonTaxableAddition: number;
   taxableAddition: number;
   paid: number;
@@ -340,7 +347,8 @@ export function calculatePayroll(input: {
   const security = percent === null ? p(input.securityAmount) : Math.round((gross * percent) / 100);
   const nonTaxable = p(input.nonTaxableAddition);
   const taxable = p(input.taxableAddition);
-  const deductions = unpaid + security + p(input.tax) + p(input.loanDeduction);
+  const deductions =
+    unpaid + security + p(input.tax) + p(input.loanDeduction) + p(input.nonTaxableDeduction);
   const net = gross - deductions + nonTaxable + taxable;
   return {
     perDaySalary: workingDays ? Math.round(gross / workingDays) / 100 : 0,

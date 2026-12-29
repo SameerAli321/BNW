@@ -74,6 +74,7 @@ type FormState = {
   tax: string;
   /** '' = take the loan schedule's instalment. */
   loanOverride: string;
+  nonTaxableDeduction: string;
   nonTaxableAddition: string;
   taxableAddition: string;
   paymentMethod: string;
@@ -89,6 +90,7 @@ const EMPTY_FORM: FormState = {
   securityAmount: '',
   tax: '',
   loanOverride: '',
+  nonTaxableDeduction: '',
   nonTaxableAddition: '',
   taxableAddition: '',
   paymentMethod: 'Bank transfer',
@@ -116,6 +118,7 @@ function formFromDefaults(defaults: SalarySlipDefaults): FormState {
     securityAmount: amountText(row.securityAmount),
     tax: amountText(row.tax),
     loanOverride: row.loanOverride === null ? '' : String(row.loanOverride),
+    nonTaxableDeduction: amountText(row.nonTaxableDeduction),
     nonTaxableAddition: amountText(row.nonTaxableAddition),
     taxableAddition: amountText(row.taxableAddition),
     paymentMethod:
@@ -203,6 +206,7 @@ export function SalarySlipGenerateView() {
     securityAmount: num(form.securityAmount),
     tax: num(form.tax),
     loanDeduction,
+    nonTaxableDeduction: num(form.nonTaxableDeduction),
     nonTaxableAddition: num(form.nonTaxableAddition),
     taxableAddition: num(form.taxableAddition),
     paid: 0,
@@ -241,6 +245,7 @@ export function SalarySlipGenerateView() {
         : loan && num(form.loanOverride) > loan.remainingBefore
           ? `Only ${fSalary(loan.remainingBefore)} left`
           : null),
+    nonTaxableDeduction: amountError(form.nonTaxableDeduction),
     nonTaxableAddition: amountError(form.nonTaxableAddition),
     taxableAddition: amountError(form.taxableAddition),
   };
@@ -299,6 +304,7 @@ export function SalarySlipGenerateView() {
         securityMode: form.securityMode,
         securityAmount: form.securityMode === 'MANUAL' ? num(form.securityAmount) : undefined,
         loanDeduction: form.loanOverride.trim() === '' ? undefined : num(form.loanOverride),
+        nonTaxableDeduction: num(form.nonTaxableDeduction),
         nonTaxableAddition: num(form.nonTaxableAddition),
         taxableAddition: num(form.taxableAddition),
         paymentMethod: form.paymentMethod || undefined,
@@ -640,6 +646,15 @@ export function SalarySlipGenerateView() {
                             ? `Instalment ${loan.instalmentNo} of ${loan.instalments} — ${fSalary(loan.remainingBefore)} still owed of ${fSalary(loan.principal)}. Leave empty to take the scheduled instalment.`
                             : 'No loan for this employee. Add one under Salary slips → Loans.',
                         })}
+                        {amountField(
+                          'nonTaxableDeduction',
+                          'Non-taxable deduction',
+                          errors.nonTaxableDeduction,
+                          {
+                            helperText:
+                              'Taken off the net salary after tax — it does not lower the taxable salary.',
+                          }
+                        )}
 
                         <Divider />
                         <Typography variant="overline" sx={{ color: 'text.secondary' }}>
@@ -726,6 +741,9 @@ export function SalarySlipGenerateView() {
                     {summaryRow('Security deduction', totals.securityDeduction, { negative: true })}
                     {summaryRow('Tax', num(form.tax) || 0, { negative: true })}
                     {summaryRow('Loan deduction', loanDeduction || 0, { negative: true })}
+                    {summaryRow('Non-taxable deduction', num(form.nonTaxableDeduction) || 0, {
+                      negative: true,
+                    })}
                     <Divider sx={{ borderStyle: 'dashed' }} />
                     {summaryRow('Total deductions', totals.totalDeductions, {
                       bold: true,
@@ -751,8 +769,9 @@ export function SalarySlipGenerateView() {
                       </Typography>
                     </Box>
                     <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                      Net = Gross − Unpaid holidays − Security − Tax − Loan + Non-taxable addition +
-                      Taxable addition. Unpaid holidays = Gross ÷ Working days × Unpaid days.
+                      Net = Gross − Unpaid holidays − Security − Tax − Loan − Non-taxable deduction
+                      + Non-taxable addition + Taxable addition. Unpaid holidays = Gross ÷ Working
+                      days × Unpaid days.
                     </Typography>
 
                     {submitted && totalsError && <Alert severity="error">{totalsError}</Alert>}

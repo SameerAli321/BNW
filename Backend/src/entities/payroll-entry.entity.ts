@@ -100,6 +100,17 @@ export class PayrollEntry {
   })
   nonTaxableAddition: number;
 
+  /** Taken off the salary after tax — does not lower the taxable salary. */
+  @Column({
+    name: 'non_taxable_deduction',
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    default: 0,
+    transformer: money,
+  })
+  nonTaxableDeduction: number;
+
   @Column({
     name: 'taxable_addition',
     type: 'numeric',

@@ -85,6 +85,7 @@ export interface SalarySlipDto {
   loanInstalmentNo: number | null;
   loanInstalments: number | null;
   loanBalanceAfter: number | null;
+  nonTaxableDeduction: number;
   nonTaxableAddition: number;
   taxableAddition: number;
   taxableSalary: number | null;
@@ -143,6 +144,7 @@ export function toSalarySlipDto(row: SalarySlip, viewer?: JwtUserPayload): Salar
     loanInstalmentNo: row.loanInstalmentNo,
     loanInstalments: row.loanInstalments,
     loanBalanceAfter: row.loanBalanceAfter,
+    nonTaxableDeduction: row.nonTaxableDeduction,
     nonTaxableAddition: row.nonTaxableAddition,
     taxableAddition: row.taxableAddition,
     taxableSalary: row.taxableSalary,
@@ -398,6 +400,7 @@ export class SalarySlipsService {
         securityMode === SecurityDeductionMode.MANUAL ? Number(dto.securityAmount ?? 0) : 0,
       tax: savedRow?.tax ?? 0,
       loanDeduction,
+      nonTaxableDeduction: Number(dto.nonTaxableDeduction ?? 0),
       nonTaxableAddition: Number(dto.nonTaxableAddition ?? 0),
       taxableAddition: Number(dto.taxableAddition ?? 0),
       paid: 0,
@@ -432,6 +435,7 @@ export class SalarySlipsService {
       loanBalanceAfter: usesLoan
         ? (Math.round(loan.remainingBefore * 100) - Math.round(loanDeduction * 100)) / 100
         : null,
+      nonTaxableDeduction: payrollInputs.nonTaxableDeduction,
       nonTaxableAddition: payrollInputs.nonTaxableAddition,
       taxableAddition: payrollInputs.taxableAddition,
       taxableSalary: totals.taxableSalary,
@@ -490,6 +494,7 @@ export class SalarySlipsService {
               dto.loanDeduction !== undefined && loanDeduction !== (loan?.amount ?? 0)
                 ? loanDeduction
                 : null,
+            nonTaxableDeduction: payrollInputs.nonTaxableDeduction,
             nonTaxableAddition: payrollInputs.nonTaxableAddition,
             taxableAddition: payrollInputs.taxableAddition,
             paid: savedRow?.paid ?? 0,

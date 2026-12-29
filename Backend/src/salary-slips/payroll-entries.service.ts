@@ -15,6 +15,8 @@ export type PayrollEntryInputs = {
   securityAmount: number;
   tax: number;
   loanOverride: number | null;
+  /** Taken off after tax — lowers net salary, not taxable salary. */
+  nonTaxableDeduction: number;
   nonTaxableAddition: number;
   taxableAddition: number;
   paid: number;
@@ -28,6 +30,7 @@ export const pickInputs = (entry: PayrollEntry): PayrollEntryInputs => ({
   securityAmount: entry.securityAmount,
   tax: entry.tax,
   loanOverride: entry.loanOverride,
+  nonTaxableDeduction: entry.nonTaxableDeduction,
   nonTaxableAddition: entry.nonTaxableAddition,
   taxableAddition: entry.taxableAddition,
   paid: entry.paid,
@@ -108,6 +111,7 @@ export class PayrollEntriesService {
             last?.securityMode === SecurityDeductionMode.MANUAL ? last.securityAmount : 0,
           tax: 0,
           loanOverride: null,
+          nonTaxableDeduction: 0,
           nonTaxableAddition: 0,
           taxableAddition: 0,
           paid: 0,
